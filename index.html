@@ -1873,15 +1873,24 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     for (const m of list) {
       if (!triedSet.has(m)) return m;
     }
-    // Si se agotó la lista configurada, intentamos descubrir modelos gratuitos adicionales del servidor
-    if (prov === 'openrouter' || prov === 'gemini') {
+    // Si se agotó la lista configurada, descubrir los modelos reales expuestos por el proveedor/gateway (incluyendo xKiro GET /v1/models)
+    if (prov !== 'anthropic') {
       const discovered = await discoverProviderModels(prov, base, key);
-      const candidates = prov === 'openrouter'
-        ? discovered.filter(m => /:free$/i.test(m))
-        : discovered.filter(m => !isObsoleteGeminiModel(m) && /flash/i.test(m));
-      for (const m of candidates) {
-        if (!triedSet.has(m)) return m;
+      const validDiscovered = discovered.filter(m => !isInvalidAutoOrPlaceholderModel(m) && !triedSet.has(m));
+      let candidates = validDiscovered;
+      if (prov === 'openrouter') {
+        candidates = validDiscovered.filter(m => /:free$/i.test(m));
+      } else if (prov === 'gemini') {
+        const modern = validDiscovered.filter(m => !isObsoleteGeminiModel(m));
+        const flash = modern.filter(m => /flash/i.test(m));
+        candidates = flash.length ? flash : modern;
+      } else {
+        // Para xKiro y compatibles OpenAI, priorizar modelos gratuitos/ágiles antes que modelos premium pesados
+        const freeOrLight = validDiscovered.filter(m => /:free|free|haiku|flash|mini|nano|lite|small|turbo|chat|8b|7b|32b|70b|llama|qwen|deepseek|gemma|mistral|glm|kimi/i.test(m) && !/opus|o1\b|o3\b|405b/i.test(m));
+        const rest = validDiscovered.filter(m => !freeOrLight.includes(m));
+        candidates = [...freeOrLight, ...rest];
       }
+      if (candidates.length) return candidates[0];
     }
     return '';
   }
@@ -1997,9 +2006,9 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         });
       }
 
-      // Disparador automático de modelos gratuitos: ante 403, 429, 402 o 404 reintentar con el siguiente modelo gratuito configurado
+      // Disparador automático de modelos gratuitos: ante 403, 429, 402 o 404 reintentar con el siguiente modelo gratuito configurado o descubierto
       const shouldRotateFree = res.status === 403 || res.status === 429 || res.status === 402 || isModelMissing;
-      const maxFreeAttempts = Math.min(Math.max(freeList.length + 2, 4), 8);
+      const maxFreeAttempts = Math.min(Math.max(freeList.length + 4, 6), 10);
       if (shouldRotateFree && triedModels.size < maxFreeAttempts) {
         const nextFree = await pickNextFreeModel(prov, base, creds.key, triedModels, freeList);
         if (nextFree) {
@@ -2528,6 +2537,12 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         { disableWebSearch: true, noStream: true, routingModeOverride: mode }
       );
       providerCooldowns.delete(p);
+      // Si el modelo que respondió no estaba primero en la lista gratuita, lo promovemos al inicio para futuros disparos sin 404
+      if (creds.model && !isInvalidAutoOrPlaceholderModel(creds.model) && freeModels[0] !== creds.model) {
+        const promoted = sanitizeFreeModelsList([creds.model, ...freeModels], p);
+        state.cfg.vault[p].freeModels = promoted;
+        $('cfgFreeModels').value = promoted.join(', ');
+      }
       renderVaultStatusGrid();
       const viaProxy = PROVIDERS[p]?.corsSensitive && state.cfg.corsProxyUrl ? ' · vía Proxy' : '';
       box.className = 'text-[11px] pt-1 text-emerald-500 font-semibold';

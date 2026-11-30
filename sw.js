@@ -1,5 +1,5 @@
 // Service Worker para Mis Dots Studio (GitHub Pages / PWA Offline)
-const CACHE_NAME = 'mis-dots-studio-v6';
+const CACHE_NAME = 'mis-dots-studio-v7';
 const APP_SHELL = ['./', './index.html'];
 
 self.addEventListener('install', event => {
