@@ -404,10 +404,13 @@
       <label id="cfgFreeModelsWrap" class="block space-y-1">
         <div class="flex items-center justify-between gap-2">
           <span class="font-medium text-slate-600 dark:text-slate-300">Lista de modelos gratuitos (orden de disparo y rotación 403/429)</span>
-          <button type="button" onclick="resetCurrentFreeModels()" class="text-[10px] font-semibold text-indigo-500 hover:underline whitespace-nowrap">↺ Restaurar</button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="discoverCurrentFreeModels()" class="text-[10px] font-semibold text-emerald-500 hover:underline whitespace-nowrap">🔍 Detectar modelos</button>
+            <button type="button" onclick="resetCurrentFreeModels()" class="text-[10px] font-semibold text-indigo-500 hover:underline whitespace-nowrap">↺ Restaurar</button>
+          </div>
         </div>
         <textarea id="cfgFreeModels" rows="2" placeholder="modelo-gratis-1, modelo-gratis-2" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-xs font-mono"></textarea>
-        <p class="text-[10px] text-slate-400 leading-snug">En modo automático siempre usa el primer modelo gratuito válido (nunca envía <code class="font-mono">"auto"</code>) y rota al siguiente ante <code class="font-mono">403</code>/<code class="font-mono">429</code>.</p>
+        <p class="text-[10px] text-slate-400 leading-snug">En modo automático siempre usa el primer modelo gratuito válido (nunca envía <code class="font-mono">"auto"</code>) y rota al siguiente ante <code class="font-mono">403</code>/<code class="font-mono">429</code>/<code class="font-mono">404</code>.</p>
       </label>
 
       <label id="cfgModelWrap" class="hidden block space-y-1">
@@ -688,9 +691,20 @@
       label: 'xKiro Gateway',
       short: 'xKiro',
       base: 'https://nexus-xkiro-gateway.proyectomj11.workers.dev/v1',
-      defaultFreeModel: 'claude-haiku-4.5',
-      freeModels: ['claude-haiku-4.5', 'claude-3-5-haiku', 'claude-sonnet-4'],
-      model: 'claude-haiku-4.5'
+      defaultFreeModel: 'deepseek/deepseek-r1-0528:free',
+      freeModels: [
+        'deepseek/deepseek-r1-0528:free',
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'qwen/qwen3-coder:free',
+        'google/gemma-3-27b-it:free',
+        'mistralai/mistral-small-3.1-24b-instruct:free',
+        'glm-4-flash',
+        'deepseek-chat',
+        'qwen-turbo',
+        'llama-3.3-70b-versatile',
+        'gemini-2.5-flash'
+      ],
+      model: 'deepseek/deepseek-r1-0528:free'
     },
     nvidia: {
       label: 'NVIDIA NIM',
@@ -1053,6 +1067,17 @@
     if (isInvalidAutoOrPlaceholderModel(state.cfg.model) || (state.cfg.provider === 'gemini' && isObsoleteGeminiModel(state.cfg.model))) {
       state.cfg.model = getDefaultFreeModel(state.cfg.provider);
       changed = true;
+    }
+    // Migrar lista vieja de xKiro (que solo tenía modelos claude-*) a la lista multi-modelo gratuita
+    if (state.cfg.vault.xkiro && Array.isArray(state.cfg.vault.xkiro.freeModels)) {
+      const onlyOldClaude = state.cfg.vault.xkiro.freeModels.every(m => /^claude-(haiku-4\.5|3-5-haiku|sonnet-4)$/i.test(m));
+      if (onlyOldClaude) {
+        state.cfg.vault.xkiro.freeModels = [...PROVIDERS.xkiro.freeModels];
+        if (/^claude-(haiku-4\.5|3-5-haiku|sonnet-4)$/i.test(state.cfg.vault.xkiro.model || '')) {
+          state.cfg.vault.xkiro.model = PROVIDERS.xkiro.defaultFreeModel;
+        }
+        changed = true;
+      }
     }
     // Migrar URL obsoleta localhost de xKiro a gateway HTTPS por defecto
     if (state.cfg.vault.xkiro && /^http:\/\/localhost:8000(\/v1)?$/i.test(state.cfg.vault.xkiro.base || '')) {
@@ -1807,17 +1832,31 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
           models = modern.length ? modern : allGen;
         }
       } else if (prov !== 'anthropic') {
-        const modelsUrl = buildOpenAiUrl(cleanBase, 'models', prov);
-        const res = await fetchWithCorsFallback(modelsUrl, {
-          method: 'GET',
-          headers: { 'Authorization': `Bearer ${key}` }
-        }, prov);
-        if (res.ok) {
-          const j = await res.json();
-          const arr = Array.isArray(j.data) ? j.data : (Array.isArray(j.models) ? j.models : (Array.isArray(j) ? j : []));
-          models = arr
-            .map(m => typeof m === 'string' ? m : (m.id || m.name || ''))
-            .filter(name => name && !/embedding|whisper|tts|dall-e|moderation|rerank/i.test(name));
+        const primaryModelsUrl = buildOpenAiUrl(cleanBase, 'models', prov);
+        const rootModelsUrl = `${cleanBase.replace(/\/v\d+(beta\d*|alpha\d*)?$/i, '')}/models`;
+        const urlsToTry = primaryModelsUrl === rootModelsUrl ? [primaryModelsUrl] : [primaryModelsUrl, rootModelsUrl];
+        for (const modelsUrl of urlsToTry) {
+          try {
+            let res = await fetchWithCorsFallback(modelsUrl, {
+              method: 'GET',
+              headers: key ? { 'Authorization': `Bearer ${key}` } : {}
+            }, prov);
+            if (!res.ok && key) {
+              res = await fetchWithCorsFallback(modelsUrl, { method: 'GET' }, prov);
+            }
+            if (res.ok) {
+              const j = await res.json();
+              const arr = Array.isArray(j.data)
+                ? j.data
+                : (Array.isArray(j.models)
+                  ? j.models
+                  : (Array.isArray(j.available_models) ? j.available_models : (Array.isArray(j) ? j : [])));
+              models = arr
+                .map(m => typeof m === 'string' ? m : (m.id || m.model || m.name || m.slug || ''))
+                .filter(name => name && !isInvalidAutoOrPlaceholderModel(name) && !/embedding|whisper|tts|dall-e|moderation|rerank/i.test(name));
+              if (models.length) break;
+            }
+          } catch {}
         }
       }
     } catch {}
@@ -1868,12 +1907,33 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       || pool[0];
   }
 
+  function rankGatewayFreeModels(models) {
+    const valid = (models || []).filter(m => m && !isInvalidAutoOrPlaceholderModel(m));
+    const explicitFree = valid.filter(m => /:free$|\bfree\b/i.test(m));
+    const openOrLight = valid.filter(m => !explicitFree.includes(m) && !/\b(opus|o1|o3|gpt-5|gpt-4\.5|405b)\b/i.test(m));
+    const rest = valid.filter(m => !explicitFree.includes(m) && !openOrLight.includes(m));
+    return [...explicitFree, ...openOrLight, ...rest];
+  }
+
   async function pickNextFreeModel(prov, base, key, triedSet, configuredFreeList = []) {
     const list = sanitizeFreeModelsList(configuredFreeList, prov);
+    // Para xKiro, si el gateway responde /v1/models, priorizar primero los modelos reales que el gateway confirma tener
+    if (prov === 'xkiro') {
+      const discovered = await discoverProviderModels(prov, base, key);
+      if (discovered.length) {
+        const discoveredSet = new Set(discovered);
+        const matchedConfigured = list.filter(m => discoveredSet.has(m) && !triedSet.has(m));
+        if (matchedConfigured.length) return matchedConfigured[0];
+        const rankedDiscovered = rankGatewayFreeModels(discovered).filter(m => !triedSet.has(m));
+        if (rankedDiscovered.length) return rankedDiscovered[0];
+      }
+    }
+
     for (const m of list) {
       if (!triedSet.has(m)) return m;
     }
-    // Si se agotó la lista configurada, descubrir los modelos reales expuestos por el proveedor/gateway (incluyendo xKiro GET /v1/models)
+
+    // Si se agotó la lista configurada, descubrir TODOS los modelos gratuitos/disponibles expuestos por el proveedor/gateway
     if (prov !== 'anthropic') {
       const discovered = await discoverProviderModels(prov, base, key);
       const validDiscovered = discovered.filter(m => !isInvalidAutoOrPlaceholderModel(m) && !triedSet.has(m));
@@ -1885,10 +1945,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         const flash = modern.filter(m => /flash/i.test(m));
         candidates = flash.length ? flash : modern;
       } else {
-        // Para xKiro y compatibles OpenAI, priorizar modelos gratuitos/ágiles antes que modelos premium pesados
-        const freeOrLight = validDiscovered.filter(m => /:free|free|haiku|flash|mini|nano|lite|small|turbo|chat|8b|7b|32b|70b|llama|qwen|deepseek|gemma|mistral|glm|kimi/i.test(m) && !/opus|o1\b|o3\b|405b/i.test(m));
-        const rest = validDiscovered.filter(m => !freeOrLight.includes(m));
-        candidates = [...freeOrLight, ...rest];
+        candidates = rankGatewayFreeModels(validDiscovered);
       }
       if (candidates.length) return candidates[0];
     }
@@ -1906,7 +1963,13 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     const routingMode = opts.routingModeOverride || state.cfg.routingMode || 'auto';
     const triedModels = new Set(opts.triedModels || []);
     const freeList = sanitizeFreeModelsList(creds.freeModels || getProviderFreeModels(prov), prov);
-    const firstValidFree = freeList.find(m => !triedModels.has(m)) || freeList[0] || PROVIDERS[prov].defaultFreeModel;
+    let firstValidFree = freeList.find(m => !triedModels.has(m)) || freeList[0] || PROVIDERS[prov].defaultFreeModel;
+
+    // En xKiro en modo automático, consultar /v1/models primero para disparar directo un modelo gratuito real del gateway
+    if (prov === 'xkiro' && routingMode !== 'manual' && !opts.overrideModel) {
+      const livePick = await pickNextFreeModel(prov, base, creds.key, triedModels, freeList);
+      if (livePick) firstValidFree = livePick;
+    }
 
     let model = opts.overrideModel || ((routingMode === 'manual' && prov === state.cfg.provider && dot.model?.trim())
       ? dot.model.trim()
@@ -2442,6 +2505,29 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     $('cfgFreeModels').value = defaults.join(', ');
     if (state.cfg.vault?.[p]) state.cfg.vault[p].freeModels = defaults;
     toast(`Lista gratuita de ${PROVIDERS[p].short} restaurada`);
+  };
+  window.discoverCurrentFreeModels = async () => {
+    syncDraftVaultFromInputs();
+    const p = $('cfgProvider').value;
+    const entry = state.cfg.vault[p] || {};
+    clearProviderDiscoveryCache(p);
+    toast(`Consultando modelos reales de ${PROVIDERS[p].short}...`);
+    const discovered = await discoverProviderModels(p, entry.base || PROVIDERS[p].base, entry.key || '');
+    if (!discovered.length) {
+      toast(`No se pudieron listar modelos desde ${PROVIDERS[p].short} (verificá la URL o clave)`);
+      return;
+    }
+    let picked = discovered;
+    if (p === 'openrouter') {
+      const onlyFree = discovered.filter(m => /:free$/i.test(m));
+      if (onlyFree.length) picked = onlyFree;
+    } else if (p !== 'gemini') {
+      picked = rankGatewayFreeModels(discovered);
+    }
+    const clean = sanitizeFreeModelsList(picked.slice(0, 25), p);
+    $('cfgFreeModels').value = clean.join(', ');
+    if (state.cfg.vault[p]) state.cfg.vault[p].freeModels = clean;
+    toast(`✅ ${clean.length} modelos detectados en ${PROVIDERS[p].short}`);
   };
   function clearProviderDiscoveryCache(p) {
     for (const k of [...discoveredModelsCache.keys()]) {
