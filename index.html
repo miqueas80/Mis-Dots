@@ -10,7 +10,6 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='26' fill='%23ffc93c'/><circle cx='32' cy='32' r='30' fill='none' stroke='%23ffc93c' stroke-width='2' opacity='.4'/></svg>">
 <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect width='180' height='180' rx='40' fill='%230d1117'/><circle cx='90' cy='90' r='52' fill='%23ffc93c'/><circle cx='90' cy='90' r='68' fill='none' stroke='%23ffc93c' stroke-width='4' opacity='.35'/></svg>">
 <script>
-  // Manifiesto PWA autocontenido para GitHub Pages (soporta subrutas /repo/ y entornos preview)
   (() => {
     let startUrl = location.href;
     try {
@@ -367,7 +366,7 @@
       <label class="block space-y-1">
         <span class="font-medium text-slate-600 dark:text-slate-300">Proveedor Principal Activo</span>
         <select id="cfgProvider" onchange="onProviderChange()" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
-          <option value="gemini">Google Gemini (Recomendado · Multimodal + Web)</option>
+          <option value="gemini">Google Gemini (Multimodal + Web)</option>
           <option value="openrouter">OpenRouter (Multi-modelo)</option>
           <option value="deepseek">DeepSeek (DeepSeek-V3 / R1)</option>
           <option value="qwen">Qwen (Alibaba DashScope)</option>
@@ -375,7 +374,7 @@
           <option value="glm">GLM (Zhipu AI / BigModel)</option>
           <option value="nvidia">NVIDIA NIM (Build API)</option>
           <option value="xkiro">xKiro / Kiro Gateway (Compatible OpenAI)</option>
-          <option value="openai">OpenAI / Compatible (Groq, Local, etc.)</option>
+          <option value="openai">OpenAI / Groq / Compatible</option>
           <option value="anthropic">Anthropic (Claude)</option>
         </select>
       </label>
@@ -386,8 +385,12 @@
       </label>
 
       <label class="block space-y-1">
-        <span class="font-medium text-slate-600 dark:text-slate-300">Clave API de este proveedor</span>
+        <div class="flex items-center justify-between">
+          <span class="font-medium text-slate-600 dark:text-slate-300">Clave API de este proveedor</span>
+          <button type="button" onclick="testCurrentProviderKey()" class="text-[11px] font-semibold text-indigo-500 hover:underline">⚡ Probar esta clave ahora</button>
+        </div>
         <input id="cfgKey" type="password" placeholder="Pegá tu clave API acá…" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
+        <div id="keyTestResult" class="hidden text-[11px] pt-1"></div>
       </label>
 
       <label class="block space-y-1">
@@ -406,10 +409,16 @@
       <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
         <div class="flex items-center justify-between">
           <span class="font-semibold text-slate-700 dark:text-slate-200">🛡️ Enrutador & Respaldo (Failover)</span>
-          <label class="inline-flex items-center gap-1.5 cursor-pointer">
-            <input id="cfgAutoFailover" type="checkbox" checked class="rounded text-indigo-600">
-            <span class="text-[11px] font-medium">Activo</span>
-          </label>
+          <div class="flex items-center gap-3">
+            <label class="inline-flex items-center gap-1 cursor-pointer" title="Usa puente seguro si un proveedor bloquea CORS desde GitHub Pages">
+              <input id="cfgCorsBridge" type="checkbox" checked class="rounded text-indigo-600">
+              <span class="text-[11px]">Puente CORS</span>
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer">
+              <input id="cfgAutoFailover" type="checkbox" checked class="rounded text-indigo-600">
+              <span class="text-[11px] font-medium">Failover</span>
+            </label>
+          </div>
         </div>
         <div id="vaultStatusGrid" class="grid grid-cols-2 gap-1.5 pt-1"></div>
         <p class="text-[10px] text-slate-400 leading-snug">El sistema elige solo entre modelos rápidos o de razonamiento profundo según la dificultad de la tarea y salta automáticamente si un proveedor está saturado o sin cuota.</p>
@@ -424,10 +433,6 @@
         </select>
       </label>
     </div>
-
-    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-      Todas tus claves se guardan únicamente en el almacenamiento local de este dispositivo.
-    </p>
 
     <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 gap-2">
       <button type="button" onclick="resetAllData()" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-500 hover:bg-rose-500/10">Restablecer todo</button>
@@ -640,15 +645,15 @@
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const PROVIDERS = {
-    gemini: { label: 'Google Gemini', short: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', fastModel: 'gemini-2.5-flash', heavyModel: 'gemini-2.5-pro' },
+    gemini: { label: 'Google Gemini', short: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', fastModel: 'gemini-2.5-flash', heavyModel: 'gemini-2.5-flash' },
     openrouter: { label: 'OpenRouter', short: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openrouter/auto', fastModel: 'openrouter/auto', heavyModel: 'openrouter/auto' },
     deepseek: { label: 'DeepSeek', short: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', fastModel: 'deepseek-chat', heavyModel: 'deepseek-reasoner' },
-    qwen: { label: 'Qwen (Alibaba)', short: 'Qwen', base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen-max', fastModel: 'qwen-plus', heavyModel: 'qwen-max' },
+    qwen: { label: 'Qwen (Alibaba)', short: 'Qwen', base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus', fastModel: 'qwen-plus', heavyModel: 'qwen-max' },
     kimi: { label: 'Kimi (Moonshot)', short: 'Kimi', base: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', fastModel: 'moonshot-v1-8k', heavyModel: 'moonshot-v1-32k' },
-    glm: { label: 'GLM (Zhipu AI)', short: 'GLM', base: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-plus', fastModel: 'glm-4-flash', heavyModel: 'glm-4-plus' },
-    nvidia: { label: 'NVIDIA NIM', short: 'NVIDIA', base: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-405b-instruct', fastModel: 'meta/llama-3.1-70b-instruct', heavyModel: 'meta/llama-3.1-405b-instruct' },
+    glm: { label: 'GLM (Zhipu AI)', short: 'GLM', base: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash', fastModel: 'glm-4-flash', heavyModel: 'glm-4-plus' },
+    nvidia: { label: 'NVIDIA NIM', short: 'NVIDIA', base: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-70b-instruct', fastModel: 'meta/llama-3.1-70b-instruct', heavyModel: 'meta/llama-3.1-405b-instruct' },
     xkiro: { label: 'xKiro Gateway', short: 'xKiro', base: 'http://localhost:8000/v1', model: 'claude-sonnet-4-5', fastModel: 'claude-haiku-4-5', heavyModel: 'claude-sonnet-4-5' },
-    openai: { label: 'OpenAI / Compatible', short: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini', fastModel: 'gpt-4o-mini', heavyModel: 'gpt-4o' },
+    openai: { label: 'OpenAI / Groq / Compatible', short: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini', fastModel: 'gpt-4o-mini', heavyModel: 'gpt-4o' },
     anthropic: { label: 'Anthropic Claude', short: 'Claude', base: 'https://api.anthropic.com', model: 'claude-3-5-sonnet-latest', fastModel: 'claude-3-5-haiku-latest', heavyModel: 'claude-3-5-sonnet-latest' }
   };
 
@@ -725,6 +730,7 @@
       webSearch: true,
       autoMode: true,
       autoFailover: true,
+      corsBridge: true,
       vault: Object.fromEntries(
         Object.entries(PROVIDERS).map(([k, v]) => [k, { key: '', model: v.model, base: v.base }])
       )
@@ -1151,7 +1157,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     const text = reply.content || '';
     const observations = [];
 
-    // 1. Planificación
     const planMatch = text.match(/\[\[TASK_PLAN:\s*([^\]]+)\]\]/);
     if (planMatch) {
       const steps = planMatch[1].split('|').map(s => s.trim()).filter(Boolean);
@@ -1160,7 +1165,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       reply.tools.push('Plan trazado');
     }
 
-    // 2. Memoria
     for (const m of text.matchAll(/\[\[SAVE_MEMORY:\s*([^\]]+)\]\]/g)) {
       const item = m[1].trim();
       if (!state.memories[dot.id]) state.memories[dot.id] = [];
@@ -1170,7 +1174,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    // 3. Calculadora
     for (const m of text.matchAll(/\[\[CALC:\s*([^\]]+)\]\]/g)) {
       try {
         const res = Function(`"use strict"; return (${m[1]})`)();
@@ -1181,7 +1184,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    // 4. Notificaciones & Portapapeles
     for (const m of text.matchAll(/\[\[NOTIFY:\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
       reply.tools.push('Notificación enviada');
       if ('Notification' in window) {
@@ -1196,7 +1198,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       } catch {}
     }
 
-    // 5. Fetch URL
     for (const m of text.matchAll(/\[\[FETCH_URL:\s*([^\]]+)\]\]/g)) {
       const url = m[1].trim();
       try {
@@ -1209,7 +1210,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    // 6. Sistema de Archivos Local / Virtual
     if (/\[\[FS_LIST\]\]/.test(text)) {
       reply.tools.push('Listando carpeta PC');
       if (localDirHandle) {
@@ -1255,7 +1255,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    // 7. Delegación entre Dots
     for (const m of text.matchAll(/\[\[ASK_DOT:\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
       const targetName = m[1].trim().toLowerCase();
       const task = m[2].trim();
@@ -1272,7 +1271,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    // 8. Conectores GitHub / Notion / Google Workspace
     if (state.connectors.ghToken) {
       if (/\[\[GH_LIST_REPOS\]\]/.test(text)) {
         reply.tools.push('GitHub: Repositorios');
@@ -1322,7 +1320,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     return observations;
   }
 
-  // ---------- STREAMING & FAILOVER ----------
+  // ---------- STREAMING, PUENTE CORS & FAILOVER ----------
   function formatMessageForGemini(m) {
     const parts = [];
     (m.attachments || []).forEach(a => {
@@ -1344,26 +1342,58 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     return { role: m.role, content };
   }
 
-  async function callSingleProviderStream(dot, messages, reply, onProgress, creds) {
+  async function fetchWithCorsFallback(url, options) {
+    try {
+      return await fetch(url, options);
+    } catch (directErr) {
+      if (directErr.name === 'AbortError') throw directErr;
+      if (state.cfg.corsBridge === false) throw directErr;
+
+      // Túneles CORS de respaldo automático cuando un proveedor bloquea Origin de GitHub Pages
+      const proxies = [
+        `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
+        `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(url)}`
+      ];
+      for (const proxyUrl of proxies) {
+        try {
+          const res = await fetch(proxyUrl, options);
+          if (res && res.status !== 403 && res.status !== 502) return res;
+        } catch (pErr) {
+          if (pErr.name === 'AbortError') throw pErr;
+        }
+      }
+      throw new Error('Bloqueo CORS o servidor inaccesible');
+    }
+  }
+
+  async function callSingleProviderStream(dot, messages, reply, onProgress, creds, opts = {}) {
     abortController = new AbortController();
     const prov = creds.provider;
     const base = (creds.base || PROVIDERS[prov].base).replace(/\/+$/, '');
-    const model = (state.cfg.routingMode === 'manual' && prov === state.cfg.provider && dot.model?.trim())
+    if (location.protocol === 'https:' && /^http:\/\/(localhost|127\.0\.0\.1)/i.test(base)) {
+      throw new Error('URL http://localhost bloqueada desde HTTPS');
+    }
+
+    const model = opts.overrideModel || ((state.cfg.routingMode === 'manual' && prov === state.cfg.provider && dot.model?.trim())
       ? dot.model.trim()
-      : creds.model;
+      : creds.model);
     const sysPrompt = buildDotSystemPrompt(dot);
     const temp = Number(dot.temp ?? 0.7);
+    const useStream = opts.noStream ? false : true;
 
     let url, headers, body;
     if (prov === 'gemini') {
-      url = `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+      const action = useStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+      url = `${base}/models/${encodeURIComponent(model)}:${action}`;
       headers = { 'Content-Type': 'application/json', 'x-goog-api-key': creds.key };
       body = {
         contents: messages.map(formatMessageForGemini),
         systemInstruction: { parts: [{ text: sysPrompt }] },
         generationConfig: { temperature: temp }
       };
-      if (state.cfg.webSearch) body.tools = [{ google_search: {} }];
+      if (state.cfg.webSearch && !opts.disableWebSearch) {
+        body.tools = [{ google_search: {} }];
+      }
     } else if (prov === 'anthropic') {
       url = `${base}/v1/messages`;
       headers = {
@@ -1377,25 +1407,66 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         max_tokens: 4096,
         temperature: temp,
         system: sysPrompt,
-        stream: true,
+        stream: useStream,
         messages: messages.map(m => ({ role: m.role, content: m.content }))
       };
     } else {
       url = `${base}/chat/completions`;
       headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${creds.key}` };
+      if (prov === 'openrouter') {
+        headers['HTTP-Referer'] = location.origin;
+        headers['X-Title'] = 'Mis Dots Studio';
+      }
       body = {
         model,
         temperature: temp,
-        stream: true,
+        stream: useStream,
         messages: [{ role: 'system', content: sysPrompt }, ...messages.map(formatMessageForOpenAI)]
       };
     }
 
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortController.signal });
+    const res = await fetchWithCorsFallback(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: abortController.signal
+    });
+
     if (!res.ok) {
       let detail = '';
-      try { const j = await res.json(); detail = j.error?.message || ''; } catch {}
+      try {
+        const j = await res.json();
+        detail = j.error?.message || j.message || JSON.stringify(j).slice(0, 140);
+      } catch {}
+
+      // Reintentos inteligentes específicos por proveedor antes de rendirse
+      if (prov === 'gemini' && (res.status === 400 || res.status === 404)) {
+        if (state.cfg.webSearch && !opts.disableWebSearch) {
+          return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, disableWebSearch: true });
+        }
+        if (model !== 'gemini-2.0-flash' && !opts.overrideModel) {
+          return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, disableWebSearch: true, overrideModel: 'gemini-2.0-flash' });
+        }
+      }
+      if (prov === 'openrouter' && res.status === 402 && model !== 'meta-llama/llama-3.3-70b-instruct:free' && !opts.overrideModel) {
+        return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, overrideModel: 'meta-llama/llama-3.3-70b-instruct:free' });
+      }
       throw new Error(`HTTP ${res.status}${detail ? `: ${detail}` : ''}`);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!useStream || contentType.includes('application/json') || !res.body) {
+      const json = await res.json();
+      if (prov === 'gemini') {
+        const parts = json.candidates?.[0]?.content?.parts || [];
+        reply.content += parts.map(p => p.text || '').join('');
+      } else if (prov === 'anthropic') {
+        reply.content += (json.content || []).map(c => c.text || '').join('');
+      } else {
+        reply.content += json.choices?.[0]?.message?.content || '';
+      }
+      onProgress();
+      return;
     }
 
     const reader = res.body.getReader();
@@ -1430,6 +1501,11 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         onProgress();
       }
     }
+
+    // Si el proxy devolvió el cuerpo sin SSE o vacío, reintentar una vez sin streaming
+    if (!reply.content.trim() && !opts.noStream) {
+      return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, noStream: true });
+    }
   }
 
   async function callModelWithFailover(dot, messages, reply, onProgress, step = 0) {
@@ -1442,28 +1518,28 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       throw new Error('No hay claves API configuradas.');
     }
 
-    let lastErr = null;
+    const errorLog = [];
     for (let i = 0; i < candidates.length; i++) {
       const creds = candidates[i];
+      const label = PROVIDERS[creds.provider]?.short || creds.provider;
       try {
         if (i > 0) {
           reply.content = '';
-          const tag = `Auto-Failover → ${PROVIDERS[creds.provider]?.short || creds.provider} (${creds.model})`;
+          const tag = `Auto-Failover → ${label} (${creds.model})`;
           if (!reply.tools.includes(tag)) reply.tools.push(tag);
           onProgress();
         }
         await callSingleProviderStream(dot, messages, reply, onProgress, creds);
         providerCooldowns.delete(creds.provider);
-        lastRoutedLabel = `${PROVIDERS[creds.provider]?.short || creds.provider} · ${creds.model} (${effort === 'heavy' ? 'Alto esfuerzo' : 'Ágil'})`;
+        lastRoutedLabel = `${label} · ${creds.model} (${effort === 'heavy' ? 'Alto esfuerzo' : 'Ágil'})`;
         return;
       } catch (err) {
         if (err.name === 'AbortError') throw err;
-        lastErr = err;
+        errorLog.push(`• **${label}** (${creds.model}): ${err.message}`);
         providerCooldowns.set(creds.provider, Date.now() + 2 * 60 * 1000);
-        console.warn(`[Auto-Router] Falló ${creds.provider} (${creds.model}):`, err.message);
       }
     }
-    throw lastErr || new Error('Todos los proveedores configurados fallaron.');
+    throw new Error(`Ningún proveedor pudo responder:\n\n${errorLog.join('\n')}`);
   }
 
   async function runDemoSimulation(dot, userText, reply, onProgress) {
@@ -1487,7 +1563,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     renderAttachmentTray();
     if (!text && !atts.length) return;
 
-    // Detectar @mención inicial para cambiar al Dot mencionado
     const mentionMatch = text.match(/^@([a-zA-Z0-9_-]+)\s+([\s\S]+)/);
     if (mentionMatch) {
       const target = state.dots.find(d => d.name.toLowerCase() === mentionMatch[1].toLowerCase());
@@ -1721,10 +1796,40 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     $('cfgKey').value = entry.key || '';
     $('cfgModel').value = entry.model || PROVIDERS[p].model;
     $('cfgBaseWrap').classList.toggle('hidden', !shouldShowBaseInput(p));
+    $('keyTestResult').classList.add('hidden');
     renderVaultStatusGrid();
   };
   window.onRoutingModeChange = () => {
     $('cfgModelWrap').classList.toggle('hidden', $('cfgRoutingMode').value !== 'manual');
+  };
+  window.testCurrentProviderKey = async () => {
+    syncDraftVaultFromInputs();
+    const p = $('cfgProvider').value;
+    const entry = state.cfg.vault[p];
+    const box = $('keyTestResult');
+    box.classList.remove('hidden');
+    if (!entry?.key) {
+      box.className = 'text-[11px] pt-1 text-amber-500';
+      box.textContent = 'Pegá primero una clave API para probar.';
+      return;
+    }
+    box.className = 'text-[11px] pt-1 text-slate-400';
+    box.textContent = `Probando conexión con ${PROVIDERS[p].short}...`;
+    try {
+      const dummyReply = { content: '', tools: [] };
+      await callSingleProviderStream(getActiveDot(), [{ role: 'user', content: 'Respondé solo: OK' }], dummyReply, () => {}, {
+        provider: p,
+        key: entry.key,
+        model: $('cfgRoutingMode').value === 'manual' ? entry.model : PROVIDERS[p].fastModel,
+        base: entry.base
+      }, { disableWebSearch: true, noStream: true });
+      providerCooldowns.delete(p);
+      box.className = 'text-[11px] pt-1 text-emerald-500 font-semibold';
+      box.textContent = `✅ Conectado correctamente con ${PROVIDERS[p].short}!`;
+    } catch (e) {
+      box.className = 'text-[11px] pt-1 text-rose-500';
+      box.textContent = `❌ ${e.message}`;
+    }
   };
   window.openGlobalSettings = () => {
     editingProviderKey = state.cfg.provider;
@@ -1740,13 +1845,16 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     $('cfgRoutingMode').value = state.cfg.routingMode || 'auto';
     $('cfgTheme').value = state.cfg.theme;
     $('cfgAutoFailover').checked = state.cfg.autoFailover !== false;
+    $('cfgCorsBridge').checked = state.cfg.corsBridge !== false;
     $('cfgBaseWrap').classList.toggle('hidden', !shouldShowBaseInput(editingProviderKey));
     $('cfgModelWrap').classList.toggle('hidden', $('cfgRoutingMode').value !== 'manual');
+    $('keyTestResult').classList.add('hidden');
     renderVaultStatusGrid();
     $('globalSettingsModal').showModal();
   };
   window.saveGlobalSettings = async () => {
     syncDraftVaultFromInputs();
+    providerCooldowns.clear();
     const p = $('cfgProvider').value;
     const activeEntry = state.cfg.vault[p] || {};
     state.cfg.provider = p;
@@ -1756,6 +1864,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     state.cfg.routingMode = $('cfgRoutingMode').value || 'auto';
     state.cfg.theme = $('cfgTheme').value;
     state.cfg.autoFailover = $('cfgAutoFailover').checked;
+    state.cfg.corsBridge = $('cfgCorsBridge').checked;
     applyTheme();
     await persistState();
     renderSidebar();
@@ -2023,6 +2132,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
           webSearch: true,
           autoMode: true,
           autoFailover: true,
+          corsBridge: true,
           vault: {}
         }, saved.cfg || {});
         if (!state.cfg.vault) state.cfg.vault = {};
