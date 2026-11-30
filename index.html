@@ -776,9 +776,36 @@
   };
 
   let pendingAttachments = [];
-  let isBusy = false;
-  let abortController = null;
+  const activeRuns = new Map();       // threadId -> { dotId, threadId, controller, replyId }
+  const activeSubDots = new Map();    // dotId -> active delegated task count
+  const unreadThreads = new Set();    // threadId finished while viewing another thread
   let artifacts = [];
+
+  function isThreadBusy(threadId) {
+    return activeRuns.has(threadId);
+  }
+  function isDotBusy(dotId) {
+    if ((activeSubDots.get(dotId) || 0) > 0) return true;
+    for (const run of activeRuns.values()) {
+      if (run.dotId === dotId) return true;
+    }
+    return false;
+  }
+  function isActiveThreadBusy() {
+    const th = getActiveThread();
+    return th ? isThreadBusy(th.id) : false;
+  }
+  function getActiveRun() {
+    const th = getActiveThread();
+    return th ? activeRuns.get(th.id) : null;
+  }
+  function setSubDotBusy(dotId, delta) {
+    const next = Math.max(0, (activeSubDots.get(dotId) || 0) + delta);
+    if (next === 0) activeSubDots.delete(dotId);
+    else activeSubDots.set(dotId, next);
+    renderSidebar();
+    renderHeader();
+  }
   let activeArtifactIndex = -1;
   let computerTab = 'preview';
   let consoleLogs = [];
@@ -978,12 +1005,20 @@
     $('dotsCount').textContent = state.dots.length;
     $('dotsList').innerHTML = state.dots.map(d => {
       const active = d.id === activeDot.id;
+      const busy = isDotBusy(d.id);
+      const hasUnread = !active && state.threads.some(t => t.dotId === d.id && unreadThreads.has(t.id));
       return `
         <div class="group flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer transition ${active ? 'bg-slate-100 dark:bg-[#1b2230] font-semibold' : 'hover:bg-slate-100/60 dark:hover:bg-[#181e2b]'}" onclick="selectDot('${d.id}')">
           <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-3 h-3 rounded-full flex-none shadow-2xs" style="background:${d.color}"></span>
+            <span class="relative w-3 h-3 rounded-full flex-none shadow-2xs" style="background:${d.color}">
+              ${busy ? `<span class="absolute inset-0 rounded-full animate-ping opacity-75" style="background:${d.color}"></span>` : ''}
+            </span>
             <div class="min-w-0">
-              <div class="text-xs truncate">${esc(d.name)}</div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs truncate">${esc(d.name)}</span>
+                ${busy ? '<span class="text-[9px] px-1.5 py-0.2 rounded-full bg-indigo-500/20 text-indigo-500 font-semibold whitespace-nowrap">Activo</span>' : ''}
+                ${!busy && hasUnread ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-none" title="Respuesta lista"></span>' : ''}
+              </div>
               <div class="text-[10px] text-slate-400 truncate font-normal">${esc(d.role || 'Agente')}</div>
             </div>
           </div>
@@ -994,9 +1029,14 @@
     const dotThreads = state.threads.filter(t => t.dotId === activeDot.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     $('threadsList').innerHTML = dotThreads.map(t => {
       const active = t.id === state.activeThreadId;
+      const tBusy = isThreadBusy(t.id);
+      const tUnread = !active && unreadThreads.has(t.id);
       return `
         <div class="group flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer text-xs transition ${active ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/60 dark:hover:bg-[#181e2b]'}" onclick="selectThread('${t.id}')">
-          <span class="truncate pr-2">${esc(t.title || 'Conversación')}</span>
+          <div class="flex items-center gap-1.5 min-w-0 pr-2">
+            ${tBusy ? '<span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping flex-none"></span>' : (tUnread ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-none"></span>' : '')}
+            <span class="truncate">${esc(t.title || 'Conversación')}</span>
+          </div>
           ${dotThreads.length > 1 ? `<button type="button" onclick="event.stopPropagation(); deleteThread('${t.id}')" class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-500">✕</button>` : ''}
         </div>`;
     }).join('');
@@ -1005,13 +1045,19 @@
   function renderHeader() {
     const dot = getActiveDot();
     const th = getActiveThread();
+    const threadBusy = isThreadBusy(th.id);
+    const dotBusy = isDotBusy(dot.id);
+    const otherBusyDots = state.dots.filter(d => d.id !== dot.id && isDotBusy(d.id));
+
     document.documentElement.style.setProperty('--dot-accent', dot.color);
     $('headerDotOrb').style.background = dot.color;
     $('headerDotName').textContent = dot.name;
     $('headerDotBadge').textContent = dot.role || 'Agente';
-    $('headerStatus').textContent = isBusy ? 'Trabajando…' : 'Listo';
+    $('headerStatus').textContent = threadBusy || dotBusy
+      ? (otherBusyDots.length ? `Trabajando… (+${otherBusyDots.length} en paralelo)` : 'Trabajando…')
+      : (otherBusyDots.length ? `Listo · ${otherBusyDots.map(d => '@' + d.name).join(', ')} trabajando` : 'Listo');
     $('headerThreadTitle').textContent = th.title || 'Conversación';
-    $('headerAvatar').classList.toggle('busy', isBusy);
+    $('headerAvatar').classList.toggle('busy', threadBusy || dotBusy);
 
     const configured = getConfiguredProviders();
     const hasKey = configured.length > 0;
@@ -1058,8 +1104,8 @@
       $('mountStatusTag').textContent = 'Conectar';
     }
 
-    $('sendIcon').classList.toggle('hidden', isBusy);
-    $('stopIcon').classList.toggle('hidden', !isBusy);
+    $('sendIcon').classList.toggle('hidden', threadBusy);
+    $('stopIcon').classList.toggle('hidden', !threadBusy);
   }
 
   function renderMarkdown(src) {
@@ -1214,19 +1260,38 @@
     }
 
     const authorDot = state.dots.find(d => d.id === m.dotId) || getActiveDot();
+    const activeRun = getActiveRun();
+    const isStreamingMsg = Boolean(m._streaming || (activeRun && activeRun.replyId === m.id));
+    wrap.dataset.msgId = m.id;
     wrap.className = 'max-w-4xl mx-auto flex items-start gap-3';
     wrap.innerHTML = `
-      <span class="w-3 h-3 rounded-full mt-2 flex-none shadow-2xs" style="background:${authorDot.color}"></span>
+      <span class="w-3 h-3 rounded-full mt-2 flex-none shadow-2xs ${isStreamingMsg ? 'animate-pulse' : ''}" style="background:${authorDot.color}"></span>
       <div class="flex-1 min-w-0 space-y-1">
-        <div class="flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+        <div class="flex items-center flex-wrap gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
           <span>${esc(authorDot.name)}</span>
+          <span class="font-normal text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${esc(authorDot.role || 'Agente')}</span>
+          ${m.delegatedBy ? `<span class="font-medium text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">🤝 Colaborando con @${esc(m.delegatedBy)}</span>` : ''}
         </div>
         <div class="bot-body md-body text-sm sm:text-[15px] leading-relaxed ${m.error ? 'text-rose-500' : ''}"></div>
       </div>`;
     const body = wrap.querySelector('.bot-body');
-    fillBotMessage(body, m, false);
+    fillBotMessage(body, m, isStreamingMsg);
     wrap._body = body;
     return wrap;
+  }
+
+  function updateMessageInDom(threadId, msgObj, streaming) {
+    msgObj._streaming = Boolean(streaming);
+    if (state.activeThreadId !== threadId) return;
+    const log = $('chatLog');
+    let node = log.querySelector(`[data-msg-id="${CSS.escape(msgObj.id)}"]`);
+    if (!node) {
+      node = createMessageNode(msgObj);
+      log.appendChild(node);
+    } else if (node._body) {
+      fillBotMessage(node._body, msgObj, streaming);
+    }
+    log.scrollTop = log.scrollHeight;
   }
 
   function fillBotMessage(body, m, streaming) {
@@ -1240,14 +1305,20 @@
   function buildDotSystemPrompt(dot) {
     const mems = (state.memories[dot.id] || []).map(x => `- ${x}`).join('\n');
     const docs = (state.knowledgeDocs[dot.id] || []).map(d => `### Documento: ${d.name}\n${d.content.slice(0, 6000)}`).join('\n\n');
-    const team = state.dots.filter(d => d.id !== dot.id).map(d => `@${d.name} (${d.role})`).join(', ');
+    const team = state.dots.filter(d => d.id !== dot.id).map(d => `- @${d.name} (${d.role}): ${d.system.slice(0, 140)}`).join('\n');
 
     return `${dot.system}
 
 Fecha y hora actual: ${new Date().toLocaleString('es-AR')}.
-Compañeros disponibles en el equipo: ${team || 'ninguno'}.
+Tu identidad actual: @${dot.name} (${dot.role}).
+Compañeros disponibles en tu equipo de Dots:
+${team || '- (ningún otro Dot creado todavía)'}
 ${mems ? `\nMemoria persistente guardada:\n${mems}` : ''}
 ${docs ? `\nBase de conocimiento fija:\n${docs}` : ''}
+
+Trabajo en equipo entre Dots:
+- Si la tarea requiere la especialidad de un compañero (por ejemplo programación/HTML con @Builder, investigación/análisis con @Scout, o cualquier otro Dot del equipo), **pedile ayuda activamente** usando [[ASK_DOT: NombreDot | Instrucción clara con todo el contexto]].
+- Podés emitir varios [[ASK_DOT: ...]] en paralelo en una misma respuesta para que trabajen simultáneamente; sus respuestas aparecerán en vivo en el hilo y volverán a vos para integrar el resultado final.
 
 Herramientas disponibles (invocalas con etiquetas exactas cuando necesites actuar):
 - Guardar recuerdo: [[SAVE_MEMORY: dato importante]]
@@ -1263,7 +1334,7 @@ ${state.connectors.notionToken ? '- Notion conectado: [[NOTION_SEARCH: consulta]
 ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: consulta]], [[GMAIL_SEND: destino | asunto | cuerpo]], [[GDRIVE_SEARCH: consulta]], [[GDOCS_CREATE: Título | Contenido]], [[GCAL_LIST]], [[GCAL_CREATE: Título | ISO_inicio | ISO_fin | Descripción]]' : ''}`;
   }
 
-  async function executeAgentTools(dot, reply) {
+  async function executeAgentTools(dot, reply, ctx = {}) {
     const text = reply.content || '';
     const observations = [];
 
@@ -1365,20 +1436,87 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    for (const m of text.matchAll(/\[\[ASK_DOT:\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
-      const targetName = m[1].trim().toLowerCase();
-      const task = m[2].trim();
-      const targetDot = state.dots.find(d => d.name.toLowerCase() === targetName);
-      if (targetDot && targetDot.id !== dot.id) {
-        reply.tools.push(`Consultando a @${targetDot.name}`);
-        const subReply = { role: 'assistant', content: '', tools: [] };
-        try {
-          await callModelWithFailover(targetDot, [{ role: 'user', content: task }], subReply, () => {}, 0);
-          observations.push(`Respuesta de @${targetDot.name}:\n${subReply.content}`);
-        } catch (e) {
-          observations.push(`Error consultando a @${targetDot.name}: ${e.message}`);
+    const askMatches = [...text.matchAll(/\[\[ASK_DOT:\s*([^|\]]+)\|\s*([\s\S]*?)\]\]/g)];
+    if (askMatches.length) {
+      const depth = ctx.depth || 0;
+      const callStack = ctx.callStack || new Set([dot.id]);
+      const thread = ctx.thread;
+
+      const askTasks = askMatches.map(async m => {
+        const rawTarget = m[1].trim().replace(/^@+/, '').toLowerCase();
+        const task = m[2].trim();
+        const targetDot = state.dots.find(d => d.name.toLowerCase() === rawTarget)
+          || state.dots.find(d => d.name.toLowerCase().includes(rawTarget) && d.id !== dot.id);
+
+        if (!targetDot) {
+          return `No se encontró ningún Dot llamado "${m[1].trim()}". Disponibles: ${state.dots.map(d => '@' + d.name).join(', ')}.`;
         }
-      }
+        if (targetDot.id === dot.id) {
+          return `No podés delegarte una tarea a vos mismo (@${dot.name}).`;
+        }
+        if (callStack.has(targetDot.id) || depth >= 2) {
+          return `Límite de delegación alcanzado para @${targetDot.name}; resolvé esta parte directamente.`;
+        }
+
+        const badge = `Consultando a @${targetDot.name}`;
+        if (!reply.tools.includes(badge)) reply.tools.push(badge);
+        if (thread) updateMessageInDom(thread.id, reply, true);
+
+        const subReply = {
+          id: uid(),
+          role: 'assistant',
+          dotId: targetDot.id,
+          delegatedBy: dot.name,
+          content: '',
+          tools: [`Solicitado por @${dot.name}`],
+          _streaming: true
+        };
+
+        if (thread) {
+          thread.messages.push(subReply);
+          thread.updatedAt = Date.now();
+          updateMessageInDom(thread.id, subReply, true);
+          ctx.insertedSubMessages = true;
+        }
+
+        setSubDotBusy(targetDot.id, +1);
+        try {
+          const subHistory = [{ role: 'user', content: `[Colaboración solicitada por @${dot.name} (${dot.role})]\n\n${task}` }];
+          const subStack = new Set([...callStack, targetDot.id]);
+          const maxSubSteps = state.cfg.autoMode ? 2 : 1;
+          for (let s = 0; s < maxSubSteps; s++) {
+            if (s > 0) subReply.content = '';
+            await callModelWithFailover(
+              targetDot,
+              subHistory,
+              subReply,
+              () => { if (thread) updateMessageInDom(thread.id, subReply, true); },
+              s,
+              { signal: ctx.signal }
+            );
+            const subCtx = { thread, signal: ctx.signal, depth: depth + 1, callStack: subStack };
+            const subObs = await executeAgentTools(targetDot, subReply, subCtx);
+            if (thread) updateMessageInDom(thread.id, subReply, false);
+            if (!subObs.length) break;
+            subHistory.push({ role: 'assistant', content: subReply.content });
+            subHistory.push({ role: 'user', content: `Observaciones de herramientas:\n${subObs.join('\n\n')}` });
+          }
+          if (thread) updateMessageInDom(thread.id, subReply, false);
+          return `Respuesta de @${targetDot.name} (${targetDot.role}):\n${subReply.content}`;
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+          subReply.error = true;
+          subReply.content = `⚠️ Error de @${targetDot.name}: ${e.message}`;
+          if (thread) updateMessageInDom(thread.id, subReply, false);
+          return `Error consultando a @${targetDot.name}: ${e.message}`;
+        } finally {
+          subReply._streaming = false;
+          setSubDotBusy(targetDot.id, -1);
+        }
+      });
+
+      const results = await Promise.all(askTasks);
+      results.filter(Boolean).forEach(r => observations.push(r));
     }
 
     if (state.connectors.ghToken) {
@@ -1613,7 +1751,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
   }
 
   async function callSingleProviderStream(dot, messages, reply, onProgress, creds, opts = {}) {
-    abortController = new AbortController();
+    const signal = opts.signal;
     const prov = creds.provider;
     const base = normalizeApiBase(creds.base, PROVIDERS[prov].base);
     if (location.protocol === 'https:' && /^http:\/\/(localhost|127\.0\.0\.1)/i.test(base)) {
@@ -1708,7 +1846,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      signal: abortController.signal
+      signal
     }, prov);
 
     if (!res.ok) {
@@ -1824,7 +1962,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     }
   }
 
-  async function callModelWithFailover(dot, messages, reply, onProgress, step = 0) {
+  async function callModelWithFailover(dot, messages, reply, onProgress, step = 0, opts = {}) {
     const effort = assessTaskEffort(dot, messages, step);
     const candidates = state.cfg.autoFailover !== false
       ? getConfiguredProviders(effort)
@@ -1845,7 +1983,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
           if (!reply.tools.includes(tag)) reply.tools.push(tag);
           onProgress();
         }
-        await callSingleProviderStream(dot, messages, reply, onProgress, creds);
+        await callSingleProviderStream(dot, messages, reply, onProgress, creds, { signal: opts.signal });
         providerCooldowns.delete(creds.provider);
         lastRoutedLabel = `${label} · ${creds.model} (${effort === 'heavy' ? 'Alto esfuerzo' : 'Ágil'})`;
         return;
@@ -1871,44 +2009,62 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     }
   }
 
-  async function sendMessage(rawText) {
-    if (isBusy) return;
-    let text = rawText.trim();
-    const atts = [...pendingAttachments];
-    pendingAttachments = [];
-    renderAttachmentTray();
+  async function sendMessage(rawText, runOpts = {}) {
+    let text = String(rawText || '').trim();
+    const atts = runOpts.ignoreAttachments ? [] : [...pendingAttachments];
+    if (!runOpts.ignoreAttachments) {
+      pendingAttachments = [];
+      renderAttachmentTray();
+    }
     if (!text && !atts.length) return;
 
+    // Determinar hilo y Dot destinatario (permite múltiples Dots trabajando en paralelo)
+    let th;
+    let dot;
+    if (runOpts.targetDotId) {
+      dot = state.dots.find(d => d.id === runOpts.targetDotId) || getActiveDot();
+      th = state.threads.find(t => t.dotId === dot.id);
+      if (!th) {
+        th = { id: uid(), dotId: dot.id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+        state.threads.unshift(th);
+      }
+    } else {
+      th = getActiveThread();
+      dot = getActiveDot();
+    }
+
+    // Si el usuario empieza con @NombreDot, ese Dot responde dentro del hilo actual para colaborar
     const mentionMatch = text.match(/^@([a-zA-Z0-9_-]+)\s+([\s\S]+)/);
     if (mentionMatch) {
       const target = state.dots.find(d => d.name.toLowerCase() === mentionMatch[1].toLowerCase());
       if (target) {
-        state.activeDotId = target.id;
-        text = mentionMatch[2];
+        dot = target;
+        text = mentionMatch[2].trim();
       }
     }
 
-    const dot = getActiveDot();
-    const th = getActiveThread();
+    if (isThreadBusy(th.id)) {
+      toast(`${dot.name} ya está trabajando en esta conversación. Podés cambiar a otro Dot en el panel izquierdo para darle otra tarea en paralelo.`);
+      return;
+    }
+
     if (th.messages.length === 0 && text) {
       th.title = text.slice(0, 36) + (text.length > 36 ? '…' : '');
     }
 
-    th.messages.push({ id: uid(), role: 'user', content: text, attachments: atts });
-    const reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [] };
+    const userMsg = { id: uid(), role: 'user', content: text, attachments: atts };
+    th.messages.push(userMsg);
+    let reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [], _streaming: true };
     th.messages.push(reply);
     th.updatedAt = Date.now();
 
-    isBusy = true;
+    const controller = new AbortController();
+    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id });
     renderSidebar();
     renderHeader();
-    renderChat();
+    if (state.activeThreadId === th.id) renderChat();
 
-    const msgNode = $('chatLog').lastElementChild;
-    const onProgress = () => {
-      if (msgNode && msgNode._body) fillBotMessage(msgNode._body, reply, true);
-      $('chatLog').scrollTop = $('chatLog').scrollHeight;
-    };
+    const onProgress = () => updateMessageInDom(th.id, reply, true);
 
     try {
       const hasKeys = getConfiguredProviders().length > 0;
@@ -1918,13 +2074,25 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         const maxSteps = state.cfg.autoMode ? 8 : 1;
         const loopHistory = th.messages.slice(0, -1).filter(m => !m.error);
         for (let step = 0; step < maxSteps; step++) {
-          if (step > 0) reply.content = '';
-          await callModelWithFailover(dot, loopHistory, reply, onProgress, step);
-          const observations = await executeAgentTools(dot, reply);
-          onProgress();
+          if (step > 0) {
+            if (reply.content.trim()) {
+              updateMessageInDom(th.id, reply, false);
+              reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [], _streaming: true };
+              th.messages.push(reply);
+              const run = activeRuns.get(th.id);
+              if (run) run.replyId = reply.id;
+              updateMessageInDom(th.id, reply, true);
+            } else {
+              reply.content = '';
+            }
+          }
+          await callModelWithFailover(dot, loopHistory, reply, onProgress, step, { signal: controller.signal });
+          const toolCtx = { thread: th, signal: controller.signal, depth: 0, callStack: new Set([dot.id]), insertedSubMessages: false };
+          const observations = await executeAgentTools(dot, reply, toolCtx);
+          updateMessageInDom(th.id, reply, false);
           if (!observations.length) break;
           loopHistory.push({ role: 'assistant', content: reply.content });
-          loopHistory.push({ role: 'user', content: `Observaciones de herramientas:\n${observations.join('\n\n')}` });
+          loopHistory.push({ role: 'user', content: `Observaciones de herramientas y respuestas de compañeros:\n${observations.join('\n\n')}` });
         }
       }
     } catch (err) {
@@ -1933,14 +2101,20 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         reply.content = (reply.content ? reply.content + '\n\n' : '') + `⚠️ ${err.message}`;
       }
     } finally {
-      isBusy = false;
-      abortController = null;
+      reply._streaming = false;
+      activeRuns.delete(th.id);
+      if (state.activeThreadId !== th.id) {
+        unreadThreads.add(th.id);
+        toast(`✓ @${dot.name} terminó su tarea`);
+      }
       await persistState();
       renderSidebar();
       renderHeader();
-      renderChat();
-      if (artifacts.length > 0 && /html|svg/.test(artifacts[artifacts.length - 1].lang)) {
-        toggleComputerPanel(true);
+      if (state.activeThreadId === th.id) {
+        renderChat();
+        if (artifacts.length > 0 && /html|svg/.test(artifacts[artifacts.length - 1].lang)) {
+          toggleComputerPanel(true);
+        }
       }
     }
   }
@@ -1987,8 +2161,10 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
   window.selectDot = id => {
     state.activeDotId = id;
     const th = state.threads.find(t => t.dotId === id);
-    if (th) state.activeThreadId = th.id;
-    else {
+    if (th) {
+      state.activeThreadId = th.id;
+      unreadThreads.delete(th.id);
+    } else {
       const newTh = { id: uid(), dotId: id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
       state.threads.unshift(newTh);
       state.activeThreadId = newTh.id;
@@ -1996,7 +2172,12 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     toggleLeftSidebar(false);
     renderSidebar(); renderHeader(); renderChat(); persistState();
   };
-  window.selectThread = id => { state.activeThreadId = id; toggleLeftSidebar(false); renderSidebar(); renderHeader(); renderChat(); persistState(); };
+  window.selectThread = id => {
+    state.activeThreadId = id;
+    unreadThreads.delete(id);
+    toggleLeftSidebar(false);
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+  };
   window.createNewThread = () => {
     const dot = getActiveDot();
     const th = { id: uid(), dotId: dot.id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
@@ -2481,7 +2662,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
           else interim += e.results[i][0].transcript;
         }
         $('voiceLiveTranscript').textContent = finalTxt || interim || 'Escuchando…';
-        if (finalTxt.trim() && !isBusy) {
+        if (finalTxt.trim() && !isActiveThreadBusy()) {
           $('voiceCallStatus').textContent = 'Pensando…';
           await sendMessage(finalTxt.trim());
           const lastBot = [...getActiveThread().messages].reverse().find(m => m.role === 'assistant');
@@ -2582,7 +2763,8 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     $('fileInput').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
     $('composerForm').addEventListener('submit', e => {
       e.preventDefault();
-      if (isBusy) { if (abortController) abortController.abort(); return; }
+      const activeRun = getActiveRun();
+      if (activeRun) { activeRun.controller.abort(); return; }
       const val = msgInput.value;
       msgInput.value = '';
       msgInput.style.height = 'auto';
@@ -2603,15 +2785,14 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     });
 
-    // Heartbeat de rutinas autónomas
+    // Heartbeat de rutinas autónomas (corre en paralelo en el hilo propio de cada Dot)
     setInterval(() => {
-      if (isBusy || !state.schedules?.length) return;
+      if (!state.schedules?.length) return;
       const now = Date.now();
       for (const s of state.schedules) {
-        if (now - (s.lastRun || 0) >= s.interval * 60 * 1000) {
+        if (now - (s.lastRun || 0) >= s.interval * 60 * 1000 && !isDotBusy(s.dotId)) {
           s.lastRun = now;
-          state.activeDotId = s.dotId;
-          sendMessage(`[Rutina Autónoma] ${s.prompt}`);
+          sendMessage(`[Rutina Autónoma] ${s.prompt}`, { targetDotId: s.dotId, ignoreAttachments: true });
           break;
         }
       }
