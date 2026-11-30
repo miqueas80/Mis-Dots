@@ -421,7 +421,7 @@
           </div>
         </div>
         <div id="vaultStatusGrid" class="grid grid-cols-2 gap-1.5 pt-1"></div>
-        <p class="text-[10px] text-slate-400 leading-snug">El sistema elige solo entre modelos rápidos o de razonamiento profundo según la dificultad de la tarea y salta automáticamente si un proveedor está saturado o sin cuota.</p>
+        <p class="text-[10px] text-slate-400 leading-snug">El sistema detecta automáticamente los modelos disponibles de cada proveedor y elige entre opciones rápidas o de razonamiento profundo.</p>
       </div>
 
       <label class="block space-y-1">
@@ -652,7 +652,7 @@
     kimi: { label: 'Kimi (Moonshot)', short: 'Kimi', base: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', fastModel: 'moonshot-v1-8k', heavyModel: 'moonshot-v1-32k' },
     glm: { label: 'GLM (Zhipu AI)', short: 'GLM', base: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash', fastModel: 'glm-4-flash', heavyModel: 'glm-4-plus' },
     nvidia: { label: 'NVIDIA NIM', short: 'NVIDIA', base: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-70b-instruct', fastModel: 'meta/llama-3.1-70b-instruct', heavyModel: 'meta/llama-3.1-405b-instruct' },
-    xkiro: { label: 'xKiro Gateway', short: 'xKiro', base: 'http://localhost:8000/v1', model: 'claude-sonnet-4-5', fastModel: 'claude-haiku-4-5', heavyModel: 'claude-sonnet-4-5' },
+    xkiro: { label: 'xKiro Gateway', short: 'xKiro', base: 'http://localhost:8000/v1', model: 'auto', fastModel: 'auto', heavyModel: 'auto' },
     openai: { label: 'OpenAI / Groq / Compatible', short: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini', fastModel: 'gpt-4o-mini', heavyModel: 'gpt-4o' },
     anthropic: { label: 'Anthropic Claude', short: 'Claude', base: 'https://api.anthropic.com', model: 'claude-3-5-sonnet-latest', fastModel: 'claude-3-5-haiku-latest', heavyModel: 'claude-3-5-sonnet-latest' }
   };
@@ -768,6 +768,7 @@
   let localDirHandle = null;
   let virtualFolderFiles = new Map();
   let providerCooldowns = new Map();
+  let discoveredModelsCache = new Map();
   let lastRoutedLabel = '';
   let toastTimer = null;
   let editingProviderKey = 'gemini';
@@ -809,6 +810,15 @@
     return th;
   }
 
+  function normalizeApiBase(rawBase, fallbackBase) {
+    let b = (rawBase || fallbackBase || '').trim().replace(/\/+$/, '');
+    if (!b) return '';
+    if (!/^https?:\/\//i.test(b)) {
+      b = (/^(localhost|127\.0\.0\.1)/i.test(b) ? 'http://' : 'https://') + b;
+    }
+    return b;
+  }
+
   function assessTaskEffort(dot, messages, step = 0) {
     const lastUser = [...messages].reverse().find(m => m.role === 'user');
     const text = String(lastUser?.content || '');
@@ -844,7 +854,7 @@
           provider: p,
           key: entry.key.trim(),
           model: chosenModel,
-          base: (entry.base || PROVIDERS[p].base).trim(),
+          base: normalizeApiBase(entry.base, PROVIDERS[p].base),
           effort
         });
       }
@@ -855,7 +865,7 @@
         provider: primary,
         key: state.cfg.key.trim(),
         model: state.cfg.routingMode === 'manual' ? (state.cfg.model || PROVIDERS[primary].model).trim() : autoModel,
-        base: (state.cfg.base || PROVIDERS[primary].base).trim(),
+        base: normalizeApiBase(state.cfg.base, PROVIDERS[primary].base),
         effort
       });
     }
@@ -1320,7 +1330,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     return observations;
   }
 
-  // ---------- STREAMING, PUENTE CORS & FAILOVER ----------
+  // ---------- STREAMING, AUTODETECCIÓN DE MODELOS, PUENTE CORS & FAILOVER ----------
   function formatMessageForGemini(m) {
     const parts = [];
     (m.attachments || []).forEach(a => {
@@ -1349,7 +1359,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       if (directErr.name === 'AbortError') throw directErr;
       if (state.cfg.corsBridge === false) throw directErr;
 
-      // Túneles CORS de respaldo automático cuando un proveedor bloquea Origin de GitHub Pages
       const proxies = [
         `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
         `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(url)}`
@@ -1366,17 +1375,73 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     }
   }
 
+  // Descubre dinámicamente los modelos disponibles de una clave/gateway (Gemini o OpenAI/xKiro)
+  async function discoverProviderModels(prov, base, key) {
+    const cacheKey = `${prov}:${base}:${key.slice(0, 12)}`;
+    if (discoveredModelsCache.has(cacheKey)) return discoveredModelsCache.get(cacheKey);
+
+    const cleanBase = normalizeApiBase(base, PROVIDERS[prov].base);
+    let models = [];
+    try {
+      if (prov === 'gemini') {
+        const res = await fetch(`${cleanBase}/models`, { headers: { 'x-goog-api-key': key } });
+        if (res.ok) {
+          const j = await res.json();
+          models = (j.models || [])
+            .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+            .map(m => m.name.replace(/^models\//, ''))
+            .filter(name => !/embedding|imagen|veo|aqa|tts/i.test(name));
+        }
+      } else if (prov !== 'anthropic') {
+        const modelsUrl = /\/v1$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
+        const res = await fetchWithCorsFallback(modelsUrl, { headers: { 'Authorization': `Bearer ${key}` } });
+        if (res.ok) {
+          const j = await res.json();
+          const arr = Array.isArray(j.data) ? j.data : (Array.isArray(j.models) ? j.models : (Array.isArray(j) ? j : []));
+          models = arr.map(m => typeof m === 'string' ? m : (m.id || m.name || '')).filter(Boolean);
+        }
+      }
+    } catch {}
+
+    if (models.length) discoveredModelsCache.set(cacheKey, models);
+    return models;
+  }
+
+  function pickBestDiscoveredModel(models, effort = 'fast') {
+    if (!models || !models.length) return '';
+    if (effort === 'heavy') {
+      return models.find(m => /sonnet|opus|pro|max|reasoner|r1|405b|gpt-4o(?!-mini)|o3|o1/i.test(m))
+        || models.find(m => /flash|claude|gpt|qwen|deepseek|llama/i.test(m))
+        || models[0];
+    }
+    return models.find(m => /flash|haiku|mini|plus|chat|70b|sonnet/i.test(m))
+      || models[0];
+  }
+
   async function callSingleProviderStream(dot, messages, reply, onProgress, creds, opts = {}) {
     abortController = new AbortController();
     const prov = creds.provider;
-    const base = (creds.base || PROVIDERS[prov].base).replace(/\/+$/, '');
+    const base = normalizeApiBase(creds.base, PROVIDERS[prov].base);
     if (location.protocol === 'https:' && /^http:\/\/(localhost|127\.0\.0\.1)/i.test(base)) {
       throw new Error('URL http://localhost bloqueada desde HTTPS');
     }
 
-    const model = opts.overrideModel || ((state.cfg.routingMode === 'manual' && prov === state.cfg.provider && dot.model?.trim())
+    let model = opts.overrideModel || ((state.cfg.routingMode === 'manual' && prov === state.cfg.provider && dot.model?.trim())
       ? dot.model.trim()
       : creds.model);
+
+    // Si el modelo es genérico ('auto') o es xKiro en automático, autodetectamos primero los modelos del servidor
+    if (!opts.overrideModel && state.cfg.routingMode !== 'manual' && (model === 'auto' || prov === 'xkiro')) {
+      const discovered = await discoverProviderModels(prov, base, creds.key);
+      const picked = pickBestDiscoveredModel(discovered, creds.effort || 'fast');
+      if (picked) {
+        model = picked;
+        creds.model = picked;
+      } else if (prov === 'xkiro') {
+        model = 'claude-sonnet-4';
+      }
+    }
+
     const sysPrompt = buildDotSystemPrompt(dot);
     const temp = Number(dot.temp ?? 0.7);
     const useStream = opts.noStream ? false : true;
@@ -1411,7 +1476,8 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
         messages: messages.map(m => ({ role: m.role, content: m.content }))
       };
     } else {
-      url = `${base}/chat/completions`;
+      const endpointBase = /\/v1$/i.test(base) || prov === 'glm' || prov === 'openrouter' ? base : `${base}/v1`;
+      url = `${endpointBase}/chat/completions`;
       headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${creds.key}` };
       if (prov === 'openrouter') {
         headers['HTTP-Referer'] = location.origin;
@@ -1436,16 +1502,22 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       let detail = '';
       try {
         const j = await res.json();
-        detail = j.error?.message || j.message || JSON.stringify(j).slice(0, 140);
+        detail = j.error?.message || j.message || JSON.stringify(j).slice(0, 160);
       } catch {}
 
-      // Reintentos inteligentes específicos por proveedor antes de rendirse
+      // Autodescubrimiento de modelos ante HTTP 404 / modelo inexistente
+      if ((res.status === 404 || /model.*not.*exist|not found|unknown model/i.test(detail)) && !opts.triedDiscovery) {
+        const discovered = await discoverProviderModels(prov, base, creds.key);
+        const altModel = discovered.find(m => m !== model);
+        if (altModel) {
+          creds.model = altModel;
+          return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, triedDiscovery: true, disableWebSearch: true, overrideModel: altModel });
+        }
+      }
+
       if (prov === 'gemini' && (res.status === 400 || res.status === 404)) {
         if (state.cfg.webSearch && !opts.disableWebSearch) {
           return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, disableWebSearch: true });
-        }
-        if (model !== 'gemini-2.0-flash' && !opts.overrideModel) {
-          return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, disableWebSearch: true, overrideModel: 'gemini-2.0-flash' });
         }
       }
       if (prov === 'openrouter' && res.status === 402 && model !== 'meta-llama/llama-3.3-70b-instruct:free' && !opts.overrideModel) {
@@ -1502,7 +1574,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
       }
     }
 
-    // Si el proxy devolvió el cuerpo sin SSE o vacío, reintentar una vez sin streaming
     if (!reply.content.trim() && !opts.noStream) {
       return callSingleProviderStream(dot, messages, reply, onProgress, creds, { ...opts, noStream: true });
     }
@@ -1771,10 +1842,13 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
   function syncDraftVaultFromInputs() {
     if (!state.cfg.vault) state.cfg.vault = {};
     const p = editingProviderKey;
+    const cleanBase = $('cfgBase').value.trim()
+      ? normalizeApiBase($('cfgBase').value.trim(), PROVIDERS[p].base)
+      : PROVIDERS[p].base;
     state.cfg.vault[p] = {
       key: $('cfgKey').value.trim(),
       model: $('cfgModel').value.trim() || PROVIDERS[p].model,
-      base: $('cfgBase').value.trim() || PROVIDERS[p].base
+      base: cleanBase
     };
   }
   function renderVaultStatusGrid() {
@@ -1806,6 +1880,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     syncDraftVaultFromInputs();
     const p = $('cfgProvider').value;
     const entry = state.cfg.vault[p];
+    $('cfgBase').value = entry.base;
     const box = $('keyTestResult');
     box.classList.remove('hidden');
     if (!entry?.key) {
@@ -1817,15 +1892,17 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     box.textContent = `Probando conexión con ${PROVIDERS[p].short}...`;
     try {
       const dummyReply = { content: '', tools: [] };
-      await callSingleProviderStream(getActiveDot(), [{ role: 'user', content: 'Respondé solo: OK' }], dummyReply, () => {}, {
+      const creds = {
         provider: p,
         key: entry.key,
         model: $('cfgRoutingMode').value === 'manual' ? entry.model : PROVIDERS[p].fastModel,
-        base: entry.base
-      }, { disableWebSearch: true, noStream: true });
+        base: entry.base,
+        effort: 'fast'
+      };
+      await callSingleProviderStream(getActiveDot(), [{ role: 'user', content: 'Respondé solo: OK' }], dummyReply, () => {}, creds, { disableWebSearch: true, noStream: true });
       providerCooldowns.delete(p);
       box.className = 'text-[11px] pt-1 text-emerald-500 font-semibold';
-      box.textContent = `✅ Conectado correctamente con ${PROVIDERS[p].short}!`;
+      box.textContent = `✅ Conectado con ${PROVIDERS[p].short} (modelo: ${creds.model})`;
     } catch (e) {
       box.className = 'text-[11px] pt-1 text-rose-500';
       box.textContent = `❌ ${e.message}`;
@@ -1855,6 +1932,7 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
   window.saveGlobalSettings = async () => {
     syncDraftVaultFromInputs();
     providerCooldowns.clear();
+    discoveredModelsCache.clear();
     const p = $('cfgProvider').value;
     const activeEntry = state.cfg.vault[p] || {};
     state.cfg.provider = p;
