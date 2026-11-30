@@ -149,12 +149,20 @@
     <div class="mx-4 my-1 border-t border-slate-200/70 dark:border-slate-800/70"></div>
 
     <div class="flex-1 flex flex-col min-h-0 px-3 pt-2 pb-2">
-      <div class="px-2 mb-1.5 flex items-center justify-between">
+      <div class="px-2 mb-1.5 flex items-center justify-between gap-1">
         <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Spaces / Hilos</span>
-        <button onclick="createNewThread()" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5">
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
-          Nuevo
-        </button>
+        <div class="flex items-center gap-2">
+          <button id="btnToggleSelectThreads" type="button" onclick="toggleThreadSelectMode()" class="text-[11px] font-medium text-slate-400 hover:text-rose-500 transition" title="Seleccionar chats para borrar">Borrar</button>
+          <button type="button" onclick="createNewThread()" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            Nuevo
+          </button>
+        </div>
+      </div>
+      <div id="threadsBulkBar" class="hidden px-2 pb-2 flex items-center justify-between gap-1.5 text-[11px]">
+        <button type="button" onclick="deleteSelectedThreads()" class="flex-1 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold truncate">Borrar (<span id="selectedThreadsCount">0</span>)</button>
+        <button type="button" onclick="deleteAllDotThreads()" class="px-2 py-1 rounded-lg border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 font-medium whitespace-nowrap">Todos</button>
+        <button type="button" onclick="toggleThreadSelectMode(false)" class="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600">✕</button>
       </div>
       <div id="threadsList" class="flex-1 overflow-y-auto space-y-1 pr-0.5"></div>
     </div>
@@ -877,6 +885,8 @@
   const activeRuns = new Map();       // threadId -> { dotId, threadId, controller, replyId }
   const activeSubDots = new Map();    // dotId -> active delegated task count
   const unreadThreads = new Set();    // threadId finished while viewing another thread
+  let threadSelectMode = false;
+  const selectedThreadIds = new Set();
   let artifacts = [];
 
   function isThreadBusy(threadId) {
@@ -1187,17 +1197,37 @@
     }).join('');
 
     const dotThreads = state.threads.filter(t => t.dotId === activeDot.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const bulkBar = $('threadsBulkBar');
+    if (bulkBar) {
+      bulkBar.classList.toggle('hidden', !threadSelectMode);
+      $('selectedThreadsCount').textContent = [...selectedThreadIds].filter(id => dotThreads.some(t => t.id === id)).length;
+      const toggleBtn = $('btnToggleSelectThreads');
+      if (toggleBtn) toggleBtn.textContent = threadSelectMode ? 'Listo' : 'Borrar';
+    }
     $('threadsList').innerHTML = dotThreads.map(t => {
       const active = t.id === state.activeThreadId;
       const tBusy = isThreadBusy(t.id);
       const tUnread = !active && unreadThreads.has(t.id);
+      const isChecked = selectedThreadIds.has(t.id);
+      if (threadSelectMode) {
+        return `
+          <label class="flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer text-xs transition ${isChecked ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300 font-medium border border-rose-500/30' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/60 dark:hover:bg-[#181e2b]'}">
+            <div class="flex items-center gap-2 min-w-0 pr-2">
+              <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleThreadSelection('${t.id}')" class="rounded text-rose-600 flex-none">
+              <span class="truncate">${esc(t.title || 'Conversación')}</span>
+            </div>
+            <span class="text-[10px] text-slate-400 flex-none">${(t.messages || []).length}</span>
+          </label>`;
+      }
       return `
         <div class="group flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer text-xs transition ${active ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/60 dark:hover:bg-[#181e2b]'}" onclick="selectThread('${t.id}')">
           <div class="flex items-center gap-1.5 min-w-0 pr-2">
             ${tBusy ? '<span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-ping flex-none"></span>' : (tUnread ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-none"></span>' : '')}
             <span class="truncate">${esc(t.title || 'Conversación')}</span>
           </div>
-          ${dotThreads.length > 1 ? `<button type="button" onclick="event.stopPropagation(); deleteThread('${t.id}')" class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-500">✕</button>` : ''}
+          <button type="button" onclick="event.stopPropagation(); deleteThread('${t.id}')" class="p-1 rounded-md text-slate-400/70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-500 hover:bg-rose-500/10 transition flex-none" title="Borrar chat" aria-label="Borrar chat">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+          </button>
         </div>`;
     }).join('');
   }
@@ -2369,10 +2399,77 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     state.activeThreadId = th.id;
     renderSidebar(); renderHeader(); renderChat(); persistState();
   };
+  function removeThreadsByIds(ids) {
+    const idSet = new Set(ids);
+    if (!idSet.size) return 0;
+    let removed = 0;
+    for (const id of idSet) {
+      const run = activeRuns.get(id);
+      if (run) {
+        try { run.controller.abort(); } catch {}
+        activeRuns.delete(id);
+      }
+      unreadThreads.delete(id);
+      selectedThreadIds.delete(id);
+    }
+    const before = state.threads.length;
+    state.threads = state.threads.filter(t => !idSet.has(t.id));
+    removed = before - state.threads.length;
+    if (idSet.has(state.activeThreadId)) state.activeThreadId = '';
+    // Asegurar al menos una sesión vacía para el Dot activo
+    getActiveThread();
+    return removed;
+  }
+
+  window.toggleThreadSelectMode = force => {
+    threadSelectMode = force !== undefined ? Boolean(force) : !threadSelectMode;
+    if (!threadSelectMode) selectedThreadIds.clear();
+    renderSidebar();
+  };
+
+  window.toggleThreadSelection = id => {
+    if (selectedThreadIds.has(id)) selectedThreadIds.delete(id);
+    else selectedThreadIds.add(id);
+    renderSidebar();
+  };
+
   window.deleteThread = id => {
-    state.threads = state.threads.filter(t => t.id !== id);
-    if (state.activeThreadId === id) state.activeThreadId = '';
+    const target = state.threads.find(t => t.id === id);
+    if (!target) return;
+    if ((target.messages || []).length > 0) {
+      const ok = confirm(`¿Borrar el chat "${target.title || 'Conversación'}"?`);
+      if (!ok) return;
+    }
+    removeThreadsByIds([id]);
     renderSidebar(); renderHeader(); renderChat(); persistState();
+    toast('Chat borrado');
+  };
+
+  window.deleteSelectedThreads = () => {
+    const activeDot = getActiveDot();
+    const toDelete = [...selectedThreadIds].filter(id => state.threads.some(t => t.id === id && t.dotId === activeDot.id));
+    if (!toDelete.length) {
+      toast('Seleccioná al menos un chat para borrar');
+      return;
+    }
+    if (!confirm(`¿Borrar ${toDelete.length} chat${toDelete.length === 1 ? '' : 's'} seleccionado${toDelete.length === 1 ? '' : 's'}?`)) return;
+    const count = removeThreadsByIds(toDelete);
+    threadSelectMode = false;
+    selectedThreadIds.clear();
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+    toast(`${count} chat${count === 1 ? '' : 's'} borrado${count === 1 ? '' : 's'}`);
+  };
+
+  window.deleteAllDotThreads = () => {
+    const activeDot = getActiveDot();
+    const dotThreadIds = state.threads.filter(t => t.dotId === activeDot.id).map(t => t.id);
+    if (!dotThreadIds.length) return;
+    if (!confirm(`¿Borrar todos los chats (${dotThreadIds.length}) de ${activeDot.name}?`)) return;
+    const count = removeThreadsByIds(dotThreadIds);
+    threadSelectMode = false;
+    selectedThreadIds.clear();
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+    toast(`${count} chat${count === 1 ? '' : 's'} de ${activeDot.name} borrado${count === 1 ? '' : 's'}`);
   };
 
   window.toggleToolsMenu = e => { e.stopPropagation(); $('toolsDropdown').classList.toggle('hidden'); };
