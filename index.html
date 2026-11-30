@@ -1,0 +1,2121 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='26' fill='%23ffc93c'/><circle cx='32' cy='32' r='30' fill='none' stroke='%23ffc93c' stroke-width='2' opacity='.4'/></svg>">
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect width='180' height='180' rx='40' fill='%230d1117'/><circle cx='90' cy='90' r='52' fill='%23ffc93c'/><circle cx='90' cy='90' r='68' fill='none' stroke='%23ffc93c' stroke-width='4' opacity='.35'/></svg>">
+<script>
+  // Manifiesto PWA autocontenido para GitHub Pages (soporta subrutas /repo/ y entornos preview)
+  (() => {
+    let startUrl = location.href;
+    try {
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        startUrl = new URL('./', location.href).href;
+      }
+    } catch {}
+    const iconSvg = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='112' fill='#0d1117'/><circle cx='256' cy='256' r='140' fill='#ffc93c'/><circle cx='256' cy='256' r='190' fill='none' stroke='#ffc93c' stroke-width='10' opacity='0.35'/></svg>");
+    const manifest = {
+      name: "Mis Dots Studio",
+      short_name: "Mis Dots",
+      description: "Estudio de agentes autónomos multimodales estilo OpenDots",
+      start_url: startUrl,
+      scope: startUrl,
+      display: "standalone",
+      background_color: "#0d1117",
+      theme_color: "#0d1117",
+      icons: [
+        { src: iconSvg, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
+        { src: iconSvg, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
+      ]
+    };
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
+    document.head.appendChild(link);
+  })();
+</script>
+<title>Mis Dots Studio</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+        }
+      }
+    }
+  }
+</script>
+<style>
+  :root { --dot-accent: #ffc93c; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(130, 145, 170, 0.25); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(130, 145, 170, 0.45); }
+
+  @keyframes dot-pulse {
+    0% { transform: scale(0.85); opacity: 0.9; }
+    100% { transform: scale(1.65); opacity: 0; }
+  }
+  .dot-ring::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 9999px;
+    border: 2px solid var(--dot-accent);
+    opacity: 0.35;
+    pointer-events: none;
+  }
+  .dot-ring.busy::after {
+    opacity: 1;
+    animation: dot-pulse 1.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .md-body p { margin: 0 0 0.65rem; }
+  .md-body p:last-child { margin-bottom: 0; }
+  .md-body ul, .md-body ol { margin: 0.4rem 0 0.65rem 1.25rem; }
+  .md-body li { margin-bottom: 0.25rem; }
+  .md-body h1, .md-body h2, .md-body h3 { font-weight: 700; margin: 0.85rem 0 0.4rem; line-height: 1.3; }
+  .md-body h1 { font-size: 1.2rem; }
+  .md-body h2 { font-size: 1.08rem; }
+  .md-body h3 { font-size: 0.98rem; }
+  .md-body blockquote { border-left: 3px solid var(--dot-accent); padding-left: 0.75rem; opacity: 0.85; margin: 0.5rem 0; }
+  .md-body a { color: #3b82f6; text-decoration: underline; }
+  .md-body code:not(pre code) {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.84em;
+    padding: 0.12rem 0.38rem;
+    border-radius: 6px;
+    background: rgba(125, 138, 160, 0.14);
+  }
+  .md-body pre {
+    margin: 0.6rem 0;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgba(125, 138, 160, 0.2);
+  }
+  .drawer-backdrop { transition: opacity 0.22s ease; }
+  .drawer-panel { transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#0d1117] dark:text-slate-100 font-sans antialiased select-none sm:select-auto">
+
+<div id="app" class="flex h-full w-full overflow-hidden relative">
+  <div id="leftBackdrop" class="drawer-backdrop fixed inset-0 z-30 bg-black/50 backdrop-blur-xs hidden lg:hidden" onclick="toggleLeftSidebar(false)"></div>
+
+  <!-- SIDEBAR IZQUIERDA -->
+  <aside id="leftSidebar" class="drawer-panel fixed lg:static inset-y-0 left-0 z-40 w-72 bg-white dark:bg-[#131822] border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col -translate-x-full lg:translate-x-0">
+    <div class="px-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] pb-3 flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800/70">
+      <div class="flex items-center gap-2.5">
+        <div class="w-7 h-7 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center">
+          <span class="w-3 h-3 rounded-full bg-amber-400 shadow-xs"></span>
+        </div>
+        <div>
+          <span class="font-bold text-sm tracking-tight block leading-none">Mis Dots</span>
+          <span class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Workspace Studio</span>
+        </div>
+      </div>
+      <button onclick="openDotModal()" title="Crear nuevo Dot" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1 text-xs font-medium">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Dot</span>
+      </button>
+    </div>
+
+    <div class="px-3 pt-3 pb-2">
+      <div class="px-2 mb-1.5 flex items-center justify-between">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Tus Dots</span>
+        <span id="dotsCount" class="text-[11px] text-slate-400">0</span>
+      </div>
+      <div id="dotsList" class="space-y-1 max-h-48 overflow-y-auto pr-0.5"></div>
+    </div>
+
+    <div class="mx-4 my-1 border-t border-slate-200/70 dark:border-slate-800/70"></div>
+
+    <div class="flex-1 flex flex-col min-h-0 px-3 pt-2 pb-2">
+      <div class="px-2 mb-1.5 flex items-center justify-between">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Spaces / Hilos</span>
+        <button onclick="createNewThread()" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+          Nuevo
+        </button>
+      </div>
+      <div id="threadsList" class="flex-1 overflow-y-auto space-y-1 pr-0.5"></div>
+    </div>
+
+    <div class="p-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] border-t border-slate-200/70 dark:border-slate-800/70 bg-slate-50/60 dark:bg-[#0f131b]">
+      <button onclick="openGlobalSettings()" class="w-full flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-[#181f2c] border border-slate-200/80 dark:border-slate-800 hover:border-indigo-400/50 transition text-left">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="apiLed" class="w-2.5 h-2.5 rounded-full bg-amber-400 flex-none"></span>
+          <div class="min-w-0">
+            <div id="apiProviderLabel" class="text-xs font-semibold truncate">Desconectado</div>
+            <div id="apiModelLabel" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Configurar clave API</div>
+          </div>
+        </div>
+        <svg class="w-4 h-4 text-slate-400 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ÁREA CENTRAL -->
+  <section class="flex-1 flex flex-col min-w-0 h-full bg-slate-50 dark:bg-[#0d1117] relative">
+    <header class="pt-[calc(env(safe-area-inset-top,0px)+10px)] pb-2.5 px-3 sm:px-5 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-[#131822]/85 backdrop-blur-md flex items-center justify-between gap-2 z-20">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button onclick="toggleLeftSidebar(true)" class="lg:hidden p-2 -ml-1 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Abrir menú">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+
+        <div id="headerAvatar" class="dot-ring relative w-9 h-9 rounded-full flex items-center justify-center flex-none cursor-pointer" onclick="openActiveDotModal()" title="Editar este Dot">
+          <span id="headerDotOrb" class="w-6 h-6 rounded-full shadow-inner transition-colors"></span>
+        </div>
+
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 id="headerDotName" class="font-bold text-base truncate leading-tight">Dot</h1>
+            <span id="headerDotBadge" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Asistente</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+            <span id="headerStatus">Listo</span>
+            <span>·</span>
+            <span id="headerThreadTitle" class="truncate">Conversación principal</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-none relative">
+        <button id="btnVoiceCall" onclick="openVoiceCallModal()" title="Iniciar llamada de voz en tiempo real con el Dot activo" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span class="hidden sm:inline">Llamar</span>
+        </button>
+
+        <button id="btnComputer" onclick="toggleComputerPanel()" title="Computadora del Dot (Vista previa y código)" class="relative px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-xs font-medium flex items-center gap-1.5 hover:border-indigo-400 transition">
+          <svg class="w-4 h-4 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          <span class="hidden sm:inline">Computadora</span>
+          <span id="artifactBadge" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-600 text-white">0</span>
+        </button>
+
+        <div class="relative">
+          <button id="btnToolsMenu" onclick="toggleToolsMenu(event)" title="Herramientas, Conectores, Memoria y Rutinas" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium flex items-center gap-1.5 transition">
+            <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span class="hidden md:inline">Herramientas</span>
+            <span id="toolsActiveDots" class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+          </button>
+
+          <div id="toolsDropdown" class="hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+            <button type="button" onclick="closeToolsMenu(); openConnectorsModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>🔗</span> Conectores (Google, GitHub, Notion)</span>
+              <span id="connectorsBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-500">0</span>
+            </button>
+
+            <button type="button" onclick="closeToolsMenu(); openMemoryModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>🧠</span> Memoria y Conocimiento</span>
+              <span id="memoryBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-500">0</span>
+            </button>
+
+            <button type="button" onclick="closeToolsMenu(); mountLocalFolder()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>📁</span> <span id="mountLabel">Carpeta PC</span></span>
+              <span id="mountStatusTag" class="text-[10px] text-slate-400">Conectar</span>
+            </button>
+
+            <button type="button" onclick="closeToolsMenu(); openScheduleModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>⏱️</span> Rutinas Autónomas</span>
+              <span id="scheduleBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-500">0</span>
+            </button>
+
+            <div class="my-1 border-t border-slate-200/70 dark:border-slate-800"></div>
+
+            <button id="btnAutoMode" type="button" onclick="toggleAutoMode()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2"><span>⚡</span> Piloto Autónomo (8 pasos)</span>
+              <span id="autoModeState" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-500">ON</span>
+            </button>
+
+            <button id="btnWebSearch" type="button" onclick="toggleWebTool()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2"><span>🌐</span> Búsqueda Web en vivo</span>
+              <span id="webSearchState" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-500">ON</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="demoBanner" class="hidden mx-3 sm:mx-5 mt-2.5 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+        <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse flex-none"></span>
+        <span><strong>Desconectado:</strong> Probá creando apps, pidiendo análisis o subiendo archivos.</span>
+      </div>
+      <button onclick="openGlobalSettings()" class="font-semibold text-amber-700 dark:text-amber-300 underline whitespace-nowrap">Conectar API</button>
+    </div>
+
+    <main id="chatLog" class="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-5 scroll-smooth select-text" aria-live="polite"></main>
+
+    <div id="agentPlanBar" class="hidden mx-3 sm:mx-6 mb-1.5 px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#161b26] border border-purple-500/30 shadow-xs text-xs">
+      <div class="flex items-center justify-between mb-1.5">
+        <div class="flex items-center gap-2 font-semibold text-purple-600 dark:text-purple-300">
+          <span class="w-2 h-2 rounded-full bg-purple-500 animate-ping"></span>
+          <span id="agentPlanTitle">Plan de Ejecución Autónoma</span>
+        </div>
+        <button type="button" onclick="document.getElementById('agentPlanBar').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">✕</button>
+      </div>
+      <div id="agentPlanSteps" class="space-y-1 text-slate-600 dark:text-slate-300"></div>
+    </div>
+
+    <div id="attachmentTray" class="hidden px-3 sm:px-6 pt-2 pb-1 flex gap-2 overflow-x-auto bg-slate-50 dark:bg-[#0d1117]"></div>
+
+    <div class="px-3 sm:px-6 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] bg-slate-50 dark:bg-[#0d1117] relative">
+      <div id="mentionPopup" class="hidden max-w-4xl mx-auto mb-1.5 p-1.5 rounded-xl bg-white dark:bg-[#181f2c] border border-slate-200 dark:border-slate-700 shadow-lg flex flex-wrap gap-1.5"></div>
+
+      <form id="composerForm" class="max-w-4xl mx-auto flex items-end gap-2 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-xs focus-within:border-indigo-500/70 transition">
+        <button type="button" onclick="document.getElementById('fileInput').click()" class="p-2.5 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex-none" title="Adjuntar imágenes, PDF, audio, video o código">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </button>
+        <input id="fileInput" type="file" multiple hidden>
+
+        <textarea id="msgInput" rows="1" placeholder="Pedile algo a tu Dot, mencioná @Builder o @Scout, o adjuntá archivos…" class="flex-1 bg-transparent border-0 focus:outline-none resize-none max-h-36 py-2.5 px-1 text-sm sm:text-[15px] leading-relaxed text-slate-900 dark:text-slate-100 placeholder-slate-400"></textarea>
+
+        <button id="sendBtn" type="submit" class="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition flex-none shadow-xs disabled:opacity-40" aria-label="Enviar mensaje">
+          <svg id="sendIcon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <svg id="stopIcon" class="w-5 h-5 hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- PANEL DERECHO: COMPUTADORA DEL DOT -->
+  <aside id="computerPanel" class="fixed xl:static inset-0 xl:inset-auto z-40 w-full xl:w-[46%] max-w-full bg-white dark:bg-[#131822] border-l border-slate-200 dark:border-slate-800 flex flex-col hidden">
+    <div class="pt-[calc(env(safe-area-inset-top,0px)+10px)] pb-2.5 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#0f131b]">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 flex-none"></span>
+        <span class="font-semibold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">Computadora del Dot</span>
+        <select id="artifactSelector" onchange="selectArtifact(this.value)" class="ml-1 text-xs font-medium bg-white dark:bg-[#181f2c] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 max-w-[180px] truncate"></select>
+      </div>
+
+      <div class="flex items-center gap-1">
+        <div class="inline-flex rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5 text-xs font-medium">
+          <button id="tabPreview" onclick="setComputerTab('preview')" class="px-2.5 py-1 rounded-md bg-white dark:bg-[#1e2636] shadow-2xs transition">Vista</button>
+          <button id="tabCode" onclick="setComputerTab('code')" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-400 transition">Código</button>
+          <button id="tabConsole" onclick="setComputerTab('console')" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-400 transition flex items-center gap-1">
+            <span>Consola</span>
+            <span id="consoleCount" class="hidden px-1 rounded-full text-[10px] bg-amber-500/20 text-amber-500 font-bold">0</span>
+          </button>
+        </div>
+
+        <button onclick="copyArtifactCode()" title="Copiar código" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <button onclick="downloadArtifact()" title="Descargar archivo" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+        </button>
+        <button onclick="toggleComputerPanel(false)" title="Cerrar panel" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="computerEmpty" class="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400">
+      <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center mb-3">
+        <svg class="w-6 h-6 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      </div>
+      <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">Workspace listo para ejecutar</p>
+      <p class="text-xs max-w-xs mt-1">Cuando tu Dot escriba código HTML, una app interactiva o un documento estructurado, aparecerá acá en vivo.</p>
+    </div>
+
+    <div id="computerViewport" class="flex-1 flex flex-col min-h-0 hidden">
+      <iframe id="previewFrame" sandbox="allow-scripts allow-forms allow-modals" class="w-full h-full border-0 bg-white"></iframe>
+      <pre id="codeView" class="hidden flex-1 m-0 p-4 overflow-auto text-xs font-mono bg-[#0b0f17] text-slate-200 select-text leading-relaxed"><code id="codeContent"></code></pre>
+      <div id="consoleView" class="hidden flex-1 flex flex-col bg-[#090d14] text-slate-200 font-mono text-xs overflow-hidden">
+        <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+          <span>Terminal del Entorno & Logs del Sandbox</span>
+          <div class="flex items-center gap-2">
+            <button id="btnAutoFix" type="button" onclick="triggerAutoFix()" class="hidden px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 font-sans font-semibold">🔧 Auto-reparar error</button>
+            <button type="button" onclick="clearComputerConsole()" class="hover:text-white">Limpiar</button>
+          </div>
+        </div>
+        <div id="consoleOutput" class="flex-1 p-3 overflow-y-auto space-y-1.5 select-text"></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="toast" role="status" class="fixed left-1/2 bottom-24 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium shadow-lg hidden"></div>
+
+<!-- MODAL 1: BÓVEDA DE APIS Y FAILOVER -->
+<dialog id="globalSettingsModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-bold">Bóveda de APIs y Failover</h2>
+      <button onclick="document.getElementById('globalSettingsModal').close()" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+
+    <div class="space-y-3 text-xs">
+      <label class="block space-y-1">
+        <span class="font-medium text-slate-600 dark:text-slate-300">Proveedor Principal Activo</span>
+        <select id="cfgProvider" onchange="onProviderChange()" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
+          <option value="gemini">Google Gemini (Recomendado · Multimodal + Web)</option>
+          <option value="openrouter">OpenRouter (Multi-modelo)</option>
+          <option value="deepseek">DeepSeek (DeepSeek-V3 / R1)</option>
+          <option value="qwen">Qwen (Alibaba DashScope)</option>
+          <option value="kimi">Kimi (Moonshot AI)</option>
+          <option value="glm">GLM (Zhipu AI / BigModel)</option>
+          <option value="nvidia">NVIDIA NIM (Build API)</option>
+          <option value="xkiro">xKiro / Kiro Gateway (Compatible OpenAI)</option>
+          <option value="openai">OpenAI / Compatible (Groq, Local, etc.)</option>
+          <option value="anthropic">Anthropic (Claude)</option>
+        </select>
+      </label>
+
+      <label id="cfgBaseWrap" class="hidden block space-y-1">
+        <span class="font-medium text-slate-600 dark:text-slate-300">URL Base de la API (editable)</span>
+        <input id="cfgBase" type="url" placeholder="https://api.openai.com/v1" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
+      </label>
+
+      <label class="block space-y-1">
+        <span class="font-medium text-slate-600 dark:text-slate-300">Clave API de este proveedor</span>
+        <input id="cfgKey" type="password" placeholder="Pegá tu clave API acá…" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
+      </label>
+
+      <label class="block space-y-1">
+        <span class="font-medium text-slate-600 dark:text-slate-300">Selección de Modelo</span>
+        <select id="cfgRoutingMode" onchange="onRoutingModeChange()" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
+          <option value="auto">🧠 Automático según esfuerzo y disponibilidad (Recomendado)</option>
+          <option value="manual">🎛️ Manual (fijar un modelo específico)</option>
+        </select>
+      </label>
+
+      <label id="cfgModelWrap" class="hidden block space-y-1">
+        <span class="font-medium text-slate-600 dark:text-slate-300">Modelo manual para este proveedor</span>
+        <input id="cfgModel" type="text" placeholder="gemini-2.5-flash" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm font-mono">
+      </label>
+
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-slate-700 dark:text-slate-200">🛡️ Enrutador & Respaldo (Failover)</span>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input id="cfgAutoFailover" type="checkbox" checked class="rounded text-indigo-600">
+            <span class="text-[11px] font-medium">Activo</span>
+          </label>
+        </div>
+        <div id="vaultStatusGrid" class="grid grid-cols-2 gap-1.5 pt-1"></div>
+        <p class="text-[10px] text-slate-400 leading-snug">El sistema elige solo entre modelos rápidos o de razonamiento profundo según la dificultad de la tarea y salta automáticamente si un proveedor está saturado o sin cuota.</p>
+      </div>
+
+      <label class="block space-y-1">
+        <span class="font-medium text-slate-600 dark:text-slate-300">Apariencia</span>
+        <select id="cfgTheme" class="w-full rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-sm">
+          <option value="auto">Automático (según el sistema)</option>
+          <option value="dark">Oscuro Studio</option>
+          <option value="light">Claro</option>
+        </select>
+      </label>
+    </div>
+
+    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+      Todas tus claves se guardan únicamente en el almacenamiento local de este dispositivo.
+    </p>
+
+    <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800 gap-2">
+      <button type="button" onclick="resetAllData()" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-500 hover:bg-rose-500/10">Restablecer todo</button>
+      <div class="flex gap-2">
+        <button type="button" onclick="document.getElementById('globalSettingsModal').close()" class="px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700">Cancelar</button>
+        <button type="button" onclick="saveGlobalSettings()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500">Guardar</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- MODAL 2: CONECTORES -->
+<dialog id="connectorsModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-bold">Conectores de Aplicaciones</h2>
+      <button onclick="document.getElementById('connectorsModal').close()" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+
+    <div class="space-y-3 text-xs">
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold flex items-center gap-1.5">🌐 Google Workspace</span>
+          <span id="googleWsStatusTag" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500">Desconectado</span>
+        </div>
+        <input id="connGoogleClientId" type="text" placeholder="Google OAuth Client ID (xxxx.apps.googleusercontent.com)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" onclick="connectGoogleWorkspace()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center gap-1.5">
+            <span>Iniciar sesión con Google</span>
+          </button>
+          <button type="button" id="btnDisconnectGoogle" onclick="disconnectGoogleWorkspace()" class="hidden px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-500">Desconectar</button>
+        </div>
+      </div>
+
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold flex items-center gap-1.5">🐙 GitHub (Repositorios e Issues)</span>
+          <span id="ghStatusTag" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500">Inactivo</span>
+        </div>
+        <input id="connGhToken" type="password" placeholder="Personal Access Token (ghp_...)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+        <input id="connGhDefaultRepo" type="text" placeholder="Repo por defecto (ej: usuario/mi-proyecto)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+      </div>
+
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold flex items-center gap-1.5">📝 Notion</span>
+          <span id="notionStatusTag" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500">Inactivo</span>
+        </div>
+        <input id="connNotionToken" type="password" placeholder="Internal Integration Secret (ntn_...)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+        <input id="connNotionPageId" type="text" placeholder="ID de Página Padre por defecto (opcional)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+      </div>
+
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="font-bold">⚡ Webhooks (Slack, Discord, n8n, Make)</div>
+        <div class="flex gap-1.5">
+          <input id="whName" type="text" placeholder="Nombre" class="w-1/3 rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
+          <input id="whUrl" type="url" placeholder="https://hooks..." class="flex-1 rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
+          <button type="button" onclick="addWebhookConnector()" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">+</button>
+        </div>
+        <div id="webhooksList" class="space-y-1"></div>
+      </div>
+
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+        <div class="font-bold">🔌 API REST Personalizada</div>
+        <input id="connApiBase" type="url" placeholder="URL Base (ej: https://api.midominio.com/v1)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+        <input id="connApiBearer" type="password" placeholder="Bearer Token (opcional)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
+      </div>
+    </div>
+
+    <div class="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+      <button type="button" onclick="document.getElementById('connectorsModal').close()" class="px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700">Cancelar</button>
+      <button type="button" onclick="saveConnectorsModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500">Guardar conectores</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- MODAL 3: MEMORIA PERSISTENTE Y CONOCIMIENTO -->
+<dialog id="memoryModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 id="memoryModalTitle" class="text-base font-bold">Memoria y Conocimiento</h2>
+      <button onclick="document.getElementById('memoryModal').close()" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+    <div class="flex gap-1.5 text-xs">
+      <input id="newMemoryInput" type="text" placeholder="Ej: Prefiero código en español y Tailwind CSS..." class="flex-1 rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+      <button type="button" onclick="addManualMemory()" class="px-3 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400">Guardar</button>
+    </div>
+    <div id="memoryList" class="space-y-1.5 max-h-40 overflow-y-auto text-xs"></div>
+
+    <div class="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+      <div class="flex items-center justify-between">
+        <span class="font-semibold text-slate-500">📚 Base de Conocimiento Fija</span>
+        <button type="button" onclick="document.getElementById('knowledgeFileInput').click()" class="px-2.5 py-1 rounded-lg bg-indigo-600/15 text-indigo-500 font-semibold hover:bg-indigo-600/25">+ Subir doc</button>
+        <input id="knowledgeFileInput" type="file" accept=".txt,.md,.json,.csv,.js,.py,.html" hidden onchange="uploadKnowledgeDoc(this)">
+      </div>
+      <div id="knowledgeList" class="space-y-1 max-h-32 overflow-y-auto"></div>
+    </div>
+  </div>
+</dialog>
+
+<!-- MODAL 4: RUTINAS AUTÓNOMAS -->
+<dialog id="scheduleModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-bold">Rutinas Autónomas (Heartbeat)</h2>
+      <button onclick="document.getElementById('scheduleModal').close()" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+    <div class="space-y-2 text-xs">
+      <div class="flex gap-2">
+        <select id="schedDotId" class="flex-1 rounded-xl px-2.5 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700"></select>
+        <select id="schedInterval" class="w-32 rounded-xl px-2.5 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+          <option value="5">Cada 5 min</option>
+          <option value="15" selected>Cada 15 min</option>
+          <option value="60">Cada 1 hora</option>
+        </select>
+      </div>
+      <input id="schedPrompt" type="text" placeholder="Ej: Revisá mis correos no leídos o archivos de la carpeta PC..." class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+      <button type="button" onclick="addSchedule()" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold">+ Programar rutina</button>
+    </div>
+    <div id="schedulesList" class="space-y-1.5 max-h-52 overflow-y-auto text-xs"></div>
+  </div>
+</dialog>
+
+<!-- MODAL 5: PERFIL DEL DOT -->
+<dialog id="dotProfileModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 id="dotProfileTitle" class="text-base font-bold">Perfil del Dot</h2>
+      <button onclick="document.getElementById('dotProfileModal').close()" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+    <input type="hidden" id="profileDotId">
+    <div class="space-y-3 text-xs">
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1">
+          <span class="font-medium text-slate-400">Nombre</span>
+          <input id="profileDotName" type="text" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-slate-400">Especialidad / Rol</span>
+          <input id="profileDotRole" type="text" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+        </label>
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="font-medium text-slate-400">Color identificador</span>
+        <div id="profileColorPicker" class="flex gap-1.5"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="space-y-1">
+          <span class="font-medium text-slate-400">Modelo propio (opcional)</span>
+          <input id="profileDotModel" type="text" placeholder="Automático" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono">
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-slate-400">Creatividad (Temp): <b id="profileTempVal">0.7</b></span>
+          <input id="profileDotTemp" type="range" min="0" max="1.3" step="0.1" value="0.7" oninput="document.getElementById('profileTempVal').textContent=this.value" class="w-full mt-2">
+        </label>
+      </div>
+      <label class="block space-y-1">
+        <span class="font-medium text-slate-400">Instrucciones de Sistema (System Prompt)</span>
+        <textarea id="profileDotSystem" rows="4" class="w-full rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 leading-relaxed"></textarea>
+      </label>
+    </div>
+    <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
+      <button type="button" id="btnDeleteDot" onclick="deleteDotProfile()" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-500 hover:bg-rose-500/10">Eliminar Dot</button>
+      <div class="flex gap-2">
+        <button type="button" onclick="document.getElementById('dotProfileModal').close()" class="px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700">Cancelar</button>
+        <button type="button" onclick="saveDotProfile()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500">Guardar Dot</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- MODAL 6: LLAMADA DE VOZ EN VIVO -->
+<dialog id="voiceCallModal" class="rounded-3xl p-0 w-[94%] max-w-sm bg-[#0f131b] text-slate-100 border border-slate-800 shadow-2xl backdrop:bg-black/80">
+  <div class="p-6 flex flex-col items-center text-center space-y-6">
+    <div class="w-full flex items-center justify-between text-xs text-slate-400">
+      <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Llamada en vivo</span>
+      <span id="callTimer" class="font-mono">00:00</span>
+    </div>
+
+    <div class="relative py-4">
+      <div id="voiceOrbRing" class="w-28 h-28 rounded-full flex items-center justify-center transition-transform duration-300" style="background: rgba(255,201,60,0.14); border: 2px solid rgba(255,201,60,0.45)">
+        <span id="voiceOrbCore" class="w-16 h-16 rounded-full shadow-lg" style="background: #ffc93c"></span>
+      </div>
+    </div>
+
+    <div class="space-y-1">
+      <h2 id="voiceDotName" class="text-lg font-bold">Dot</h2>
+      <p id="voiceCallStatus" class="text-xs text-emerald-400 font-medium">Escuchando tu voz…</p>
+    </div>
+
+    <div id="voiceLiveTranscript" class="w-full min-h-[56px] max-h-28 overflow-y-auto px-3 py-2 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs text-slate-300 italic">
+      Hablá con naturalidad; cuando hagas una pausa, tu Dot responderá en voz alta.
+    </div>
+
+    <div class="flex items-center justify-center gap-4 pt-2">
+      <button type="button" id="btnToggleMic" onclick="toggleVoiceMute()" class="w-12 h-12 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 transition" title="Silenciar / Activar micrófono">
+        🎙️
+      </button>
+      <button type="button" onclick="endVoiceCall()" class="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-lg transition" title="Colgar llamada">
+        <svg class="w-6 h-6 rotate-[135deg]" viewBox="0 0 24 24" fill="currentColor"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+      </button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+  const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  const PROVIDERS = {
+    gemini: { label: 'Google Gemini', short: 'Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', fastModel: 'gemini-2.5-flash', heavyModel: 'gemini-2.5-pro' },
+    openrouter: { label: 'OpenRouter', short: 'OpenRouter', base: 'https://openrouter.ai/api/v1', model: 'openrouter/auto', fastModel: 'openrouter/auto', heavyModel: 'openrouter/auto' },
+    deepseek: { label: 'DeepSeek', short: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat', fastModel: 'deepseek-chat', heavyModel: 'deepseek-reasoner' },
+    qwen: { label: 'Qwen (Alibaba)', short: 'Qwen', base: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen-max', fastModel: 'qwen-plus', heavyModel: 'qwen-max' },
+    kimi: { label: 'Kimi (Moonshot)', short: 'Kimi', base: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', fastModel: 'moonshot-v1-8k', heavyModel: 'moonshot-v1-32k' },
+    glm: { label: 'GLM (Zhipu AI)', short: 'GLM', base: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-plus', fastModel: 'glm-4-flash', heavyModel: 'glm-4-plus' },
+    nvidia: { label: 'NVIDIA NIM', short: 'NVIDIA', base: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-405b-instruct', fastModel: 'meta/llama-3.1-70b-instruct', heavyModel: 'meta/llama-3.1-405b-instruct' },
+    xkiro: { label: 'xKiro Gateway', short: 'xKiro', base: 'http://localhost:8000/v1', model: 'claude-sonnet-4-5', fastModel: 'claude-haiku-4-5', heavyModel: 'claude-sonnet-4-5' },
+    openai: { label: 'OpenAI / Compatible', short: 'OpenAI', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini', fastModel: 'gpt-4o-mini', heavyModel: 'gpt-4o' },
+    anthropic: { label: 'Anthropic Claude', short: 'Claude', base: 'https://api.anthropic.com', model: 'claude-3-5-sonnet-latest', fastModel: 'claude-3-5-haiku-latest', heavyModel: 'claude-3-5-sonnet-latest' }
+  };
+
+  const DOT_COLORS = ['#ffc93c', '#6366f1', '#10b981', '#f43f5e', '#06b6d4', '#f97316', '#a855f7'];
+
+  const DEFAULT_DOTS = [
+    {
+      id: 'dot-core',
+      name: 'Dot',
+      role: 'Orquestador General',
+      color: '#ffc93c',
+      model: '',
+      temp: 0.7,
+      system: 'Sos Dot, un agente autónomo ejecutivo claro, directo y resolutivo en español. Cuando te pidan apps o prototipos, generá código HTML completo y autocontenido en un bloque ```html.'
+    },
+    {
+      id: 'dot-builder',
+      name: 'Builder',
+      role: 'Ingeniero Full-Stack',
+      color: '#6366f1',
+      model: '',
+      temp: 0.3,
+      system: 'Sos Builder, especialista en desarrollo web, UI/UX y arquitectura de software. Siempre entregás código HTML/CSS/JS limpio, moderno y listo para ejecutar en un bloque ```html.'
+    },
+    {
+      id: 'dot-scout',
+      name: 'Scout',
+      role: 'Investigador & Analista',
+      color: '#10b981',
+      model: '',
+      temp: 0.5,
+      system: 'Sos Scout, analista e investigador. Sintetizás información compleja, comparás alternativas con tablas claras y verificás datos con precisión.'
+    }
+  ];
+
+  // IndexedDB Storage
+  const db = {
+    _p: null,
+    open() {
+      return this._p || (this._p = new Promise((res, rej) => {
+        const req = indexedDB.open('mis_dots_studio_v2', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('store');
+        req.onsuccess = () => res(req.result);
+        req.onerror = () => rej(req.error);
+      }));
+    },
+    async get(k) {
+      const d = await this.open();
+      return new Promise((res, rej) => {
+        const q = d.transaction('store').objectStore('store').get(k);
+        q.onsuccess = () => res(q.result);
+        q.onerror = () => rej(q.error);
+      });
+    },
+    async set(k, v) {
+      const d = await this.open();
+      return new Promise((res, rej) => {
+        const tx = d.transaction('store', 'readwrite');
+        tx.objectStore('store').put(v, k);
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+    }
+  };
+
+  let state = {
+    cfg: {
+      provider: 'gemini',
+      base: PROVIDERS.gemini.base,
+      key: '',
+      model: PROVIDERS.gemini.model,
+      routingMode: 'auto',
+      theme: 'auto',
+      webSearch: true,
+      autoMode: true,
+      autoFailover: true,
+      vault: Object.fromEntries(
+        Object.entries(PROVIDERS).map(([k, v]) => [k, { key: '', model: v.model, base: v.base }])
+      )
+    },
+    dots: structuredClone(DEFAULT_DOTS),
+    activeDotId: 'dot-core',
+    threads: [
+      { id: 'th-welcome', dotId: 'dot-core', title: 'Workspace principal', updatedAt: Date.now(), messages: [] }
+    ],
+    activeThreadId: 'th-welcome',
+    memories: {},
+    knowledgeDocs: {},
+    schedules: [],
+    connectors: {
+      googleClientId: '',
+      googleToken: '',
+      googleEmail: '',
+      ghToken: '',
+      ghRepo: '',
+      notionToken: '',
+      notionPageId: '',
+      webhooks: [],
+      apiBase: '',
+      apiBearer: ''
+    }
+  };
+
+  let pendingAttachments = [];
+  let isBusy = false;
+  let abortController = null;
+  let artifacts = [];
+  let activeArtifactIndex = -1;
+  let computerTab = 'preview';
+  let consoleLogs = [];
+  let localDirHandle = null;
+  let virtualFolderFiles = new Map();
+  let providerCooldowns = new Map();
+  let lastRoutedLabel = '';
+  let toastTimer = null;
+  let editingProviderKey = 'gemini';
+
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3600);
+  }
+
+  async function persistState() {
+    try { await db.set('studio_state', state); } catch {}
+  }
+
+  function applyTheme() {
+    const t = state.cfg.theme;
+    const isDark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', isDark);
+    document.querySelector('meta[name=theme-color]').content = isDark ? '#0d1117' : '#f8fafc';
+  }
+
+  function getActiveDot() {
+    return state.dots.find(d => d.id === state.activeDotId) || state.dots[0];
+  }
+
+  function getActiveThread() {
+    let th = state.threads.find(t => t.id === state.activeThreadId);
+    if (!th) {
+      const dot = getActiveDot();
+      th = state.threads.find(t => t.dotId === dot.id);
+      if (!th) {
+        th = { id: uid(), dotId: dot.id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+        state.threads.unshift(th);
+      }
+      state.activeThreadId = th.id;
+    }
+    return th;
+  }
+
+  function assessTaskEffort(dot, messages, step = 0) {
+    const lastUser = [...messages].reverse().find(m => m.role === 'user');
+    const text = String(lastUser?.content || '');
+    const hasHeavyAtts = (lastUser?.attachments || []).length > 0;
+    const isCodeOrApp = /(html|app|aplicaci[oó]n|c[oó]digo|script|program|arquitectura|analiz|investig|refactor|error|debug|diseñ|tablero|base de datos|api|webhook|github|notion)/i.test(text);
+    const isLong = text.length > 260 || messages.length > 8;
+    const isBuilder = dot.id === 'dot-builder' || /ingenier|arquitect|dev|code/i.test(dot.role || '');
+
+    if (step > 0 || hasHeavyAtts || isCodeOrApp || isLong || isBuilder) {
+      return 'heavy';
+    }
+    return 'fast';
+  }
+
+  function getConfiguredProviders(effort = 'fast') {
+    const vault = state.cfg.vault || {};
+    const now = Date.now();
+    const list = [];
+    const primary = state.cfg.provider;
+    const otherKeys = Object.keys(PROVIDERS).filter(p => p !== primary);
+    const healthy = [primary, ...otherKeys].filter(p => (providerCooldowns.get(p) || 0) <= now);
+    const cooling = [primary, ...otherKeys].filter(p => (providerCooldowns.get(p) || 0) > now);
+    const order = [...healthy, ...cooling];
+
+    for (const p of order) {
+      const entry = vault[p];
+      if (entry && entry.key && entry.key.trim()) {
+        const autoModel = effort === 'heavy' ? PROVIDERS[p].heavyModel : PROVIDERS[p].fastModel;
+        const chosenModel = state.cfg.routingMode === 'manual'
+          ? (entry.model || PROVIDERS[p].model).trim()
+          : autoModel;
+        list.push({
+          provider: p,
+          key: entry.key.trim(),
+          model: chosenModel,
+          base: (entry.base || PROVIDERS[p].base).trim(),
+          effort
+        });
+      }
+    }
+    if (!list.length && state.cfg.key && state.cfg.key.trim()) {
+      const autoModel = effort === 'heavy' ? PROVIDERS[primary].heavyModel : PROVIDERS[primary].fastModel;
+      list.push({
+        provider: primary,
+        key: state.cfg.key.trim(),
+        model: state.cfg.routingMode === 'manual' ? (state.cfg.model || PROVIDERS[primary].model).trim() : autoModel,
+        base: (state.cfg.base || PROVIDERS[primary].base).trim(),
+        effort
+      });
+    }
+    return list;
+  }
+
+  // ---------- RENDER UI ----------
+  function renderSidebar() {
+    const activeDot = getActiveDot();
+    $('dotsCount').textContent = state.dots.length;
+    $('dotsList').innerHTML = state.dots.map(d => {
+      const active = d.id === activeDot.id;
+      return `
+        <div class="group flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer transition ${active ? 'bg-slate-100 dark:bg-[#1b2230] font-semibold' : 'hover:bg-slate-100/60 dark:hover:bg-[#181e2b]'}" onclick="selectDot('${d.id}')">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-3 h-3 rounded-full flex-none shadow-2xs" style="background:${d.color}"></span>
+            <div class="min-w-0">
+              <div class="text-xs truncate">${esc(d.name)}</div>
+              <div class="text-[10px] text-slate-400 truncate font-normal">${esc(d.role || 'Agente')}</div>
+            </div>
+          </div>
+          <button type="button" onclick="event.stopPropagation(); openDotModal('${d.id}')" class="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" title="Configurar Dot">⚙</button>
+        </div>`;
+    }).join('');
+
+    const dotThreads = state.threads.filter(t => t.dotId === activeDot.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    $('threadsList').innerHTML = dotThreads.map(t => {
+      const active = t.id === state.activeThreadId;
+      return `
+        <div class="group flex items-center justify-between px-2.5 py-2 rounded-xl cursor-pointer text-xs transition ${active ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-semibold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/60 dark:hover:bg-[#181e2b]'}" onclick="selectThread('${t.id}')">
+          <span class="truncate pr-2">${esc(t.title || 'Conversación')}</span>
+          ${dotThreads.length > 1 ? `<button type="button" onclick="event.stopPropagation(); deleteThread('${t.id}')" class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-500">✕</button>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function renderHeader() {
+    const dot = getActiveDot();
+    const th = getActiveThread();
+    document.documentElement.style.setProperty('--dot-accent', dot.color);
+    $('headerDotOrb').style.background = dot.color;
+    $('headerDotName').textContent = dot.name;
+    $('headerDotBadge').textContent = dot.role || 'Agente';
+    $('headerStatus').textContent = isBusy ? 'Trabajando…' : 'Listo';
+    $('headerThreadTitle').textContent = th.title || 'Conversación';
+    $('headerAvatar').classList.toggle('busy', isBusy);
+
+    const configured = getConfiguredProviders();
+    const hasKey = configured.length > 0;
+    const backupCount = Math.max(0, configured.length - 1);
+
+    $('apiLed').className = `w-2.5 h-2.5 rounded-full flex-none ${hasKey ? 'bg-emerald-400' : 'bg-amber-400'}`;
+    $('apiProviderLabel').textContent = hasKey
+      ? `${PROVIDERS[state.cfg.provider]?.label || state.cfg.provider}${backupCount > 0 ? ` (+${backupCount} resp.)` : ''}`
+      : 'Desconectado';
+    $('apiModelLabel').textContent = hasKey
+      ? (state.cfg.routingMode === 'manual' ? state.cfg.model : (lastRoutedLabel || 'Auto · Esfuerzo y disponibilidad'))
+      : 'Configurar clave API';
+    $('demoBanner').classList.toggle('hidden', hasKey);
+
+    $('autoModeState').textContent = state.cfg.autoMode ? 'ON' : 'OFF';
+    $('webSearchState').textContent = state.cfg.webSearch ? 'ON' : 'OFF';
+
+    const memCount = (state.memories[dot.id] || []).length + (state.knowledgeDocs[dot.id] || []).length;
+    $('memoryBadge').textContent = memCount;
+    $('memoryBadge').classList.toggle('hidden', memCount === 0);
+
+    const activeConns = [
+      state.connectors.googleToken,
+      state.connectors.ghToken,
+      state.connectors.notionToken,
+      state.connectors.apiBase,
+      ...(state.connectors.webhooks || [])
+    ].filter(Boolean).length;
+    $('connectorsBadge').textContent = activeConns;
+    $('connectorsBadge').classList.toggle('hidden', activeConns === 0);
+
+    const schedCount = (state.schedules || []).length;
+    $('scheduleBadge').textContent = schedCount;
+    $('scheduleBadge').classList.toggle('hidden', schedCount === 0);
+
+    if (localDirHandle) {
+      $('mountLabel').textContent = localDirHandle.name;
+      $('mountStatusTag').textContent = 'Conectada';
+    } else if (virtualFolderFiles.size > 0) {
+      $('mountLabel').textContent = `Carpeta (${virtualFolderFiles.size})`;
+      $('mountStatusTag').textContent = 'Cargada';
+    } else {
+      $('mountLabel').textContent = 'Carpeta PC';
+      $('mountStatusTag').textContent = 'Conectar';
+    }
+
+    $('sendIcon').classList.toggle('hidden', isBusy);
+    $('stopIcon').classList.toggle('hidden', !isBusy);
+  }
+
+  function renderMarkdown(src) {
+    const parts = String(src || '').split(/```/);
+    return parts.map((part, idx) => {
+      if (idx % 2 === 1) {
+        const langMatch = part.match(/^([a-zA-Z0-9_-]+)\n/);
+        const lang = langMatch ? langMatch[1] : 'code';
+        const code = part.replace(/^[a-zA-Z0-9_-]*\n/, '');
+        return `<pre class="bg-[#0b0f17] text-slate-200"><div class="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400 font-mono"><span>${esc(lang)}</span><button type="button" onclick="openCodeInComputer(this)" class="text-indigo-400 hover:underline">Abrir en Computadora ↗</button></div><code class="block p-3 overflow-x-auto text-xs font-mono">${esc(code)}</code></pre>`;
+      }
+      return esc(part)
+        .replace(/\[\[[A-Z_]+:[\s\S]*?\]\]/g, '')
+        .split(/\n{2,}/)
+        .filter(Boolean)
+        .map(p => `<p>${p
+          .replace(/`([^`]+)`/g, '<code>$1</code>')
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+          .replace(/\n/g, '<br>')}</p>`)
+        .join('');
+    }).join('');
+  }
+
+  function syncArtifactsFromThread() {
+    const th = getActiveThread();
+    const found = [];
+    th.messages.forEach((m, mIdx) => {
+      if (m.role !== 'assistant' || !m.content) return;
+      const regex = /```(html|svg|xml|js|javascript|css|json|md|markdown)?\n([\s\S]*?)```/gi;
+      let match;
+      let bIdx = 0;
+      while ((match = regex.exec(m.content)) !== null) {
+        const lang = (match[1] || 'html').toLowerCase();
+        const code = match[2].trim();
+        if (code.length < 20) continue;
+        const titleMatch = code.match(/<title>([^<]+)<\/title>/i);
+        found.push({
+          id: `${mIdx}-${bIdx++}`,
+          title: titleMatch ? titleMatch[1].trim() : `Artefacto ${found.length + 1} (.${lang})`,
+          lang,
+          code
+        });
+      }
+    });
+    artifacts = found;
+    $('artifactBadge').textContent = artifacts.length;
+    $('artifactBadge').classList.toggle('hidden', artifacts.length === 0);
+
+    const sel = $('artifactSelector');
+    sel.innerHTML = artifacts.map((a, idx) => `<option value="${idx}">${esc(a.title)}</option>`).join('');
+    if (artifacts.length > 0) {
+      if (activeArtifactIndex < 0 || activeArtifactIndex >= artifacts.length) {
+        activeArtifactIndex = artifacts.length - 1;
+      }
+      sel.value = String(activeArtifactIndex);
+      renderComputerView();
+    } else {
+      $('computerEmpty').classList.remove('hidden');
+      $('computerViewport').classList.add('hidden');
+    }
+  }
+
+  function renderComputerView() {
+    const art = artifacts[activeArtifactIndex];
+    if (!art) return;
+    $('computerEmpty').classList.add('hidden');
+    $('computerViewport').classList.remove('hidden');
+    $('codeContent').textContent = art.code;
+
+    const bridgeScript = `<script>
+      window.addEventListener('error', e => parent.postMessage({ type: 'dot-console', level: 'error', msg: e.message }, '*'));
+      ['log','warn','error'].forEach(l => {
+        const orig = console[l];
+        console[l] = (...a) => { orig.apply(console, a); parent.postMessage({ type: 'dot-console', level: l, msg: a.map(x => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ') }, '*'); };
+      });
+    <\/script>`;
+
+    if (art.lang === 'html' || art.lang === 'svg' || art.code.includes('<html') || art.code.includes('<div')) {
+      $('previewFrame').srcdoc = bridgeScript + art.code;
+    } else {
+      $('previewFrame').srcdoc = `${bridgeScript}<pre style="font-family:monospace;padding:16px;white-space:pre-wrap">${esc(art.code)}</pre>`;
+    }
+  }
+
+  function renderChat() {
+    const log = $('chatLog');
+    const th = getActiveThread();
+    const dot = getActiveDot();
+    log.innerHTML = '';
+
+    if (!th.messages.length) {
+      log.innerHTML = `
+        <div class="max-w-xl mx-auto my-auto py-8 text-center space-y-5">
+          <div class="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center shadow-sm" style="background:${dot.color}22; border:1px solid ${dot.color}55">
+            <span class="w-6 h-6 rounded-full" style="background:${dot.color}"></span>
+          </div>
+          <div class="space-y-1.5">
+            <h2 class="text-xl font-bold tracking-tight">Hola, soy ${esc(dot.name)}</h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              ${esc(dot.system)}
+            </p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left text-xs">
+            <button type="button" onclick="quickPrompt('Creá una app web interactiva de tablero Kanban con columnas Por hacer, En progreso y Hecho')" class="p-3 rounded-xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition">
+              <div class="font-semibold mb-0.5">⚡ Crear app en Computadora</div>
+              <div class="text-slate-400">Generar tablero Kanban interactivo en vivo</div>
+            </button>
+            <button type="button" onclick="quickPrompt('@Scout investigá las últimas tendencias en agentes autónomos de IA y armá un cuadro comparativo')" class="p-3 rounded-xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition">
+              <div class="font-semibold mb-0.5">🤝 Colaborar con @Scout</div>
+              <div class="text-slate-400">Delegar investigación a otro especialista</div>
+            </button>
+          </div>
+        </div>`;
+      syncArtifactsFromThread();
+      return;
+    }
+
+    th.messages.forEach(m => log.appendChild(createMessageNode(m)));
+    log.scrollTop = log.scrollHeight;
+    syncArtifactsFromThread();
+  }
+
+  function createMessageNode(m) {
+    const wrap = document.createElement('div');
+    if (m.role === 'user') {
+      wrap.className = 'max-w-4xl mx-auto flex justify-end';
+      const bubble = document.createElement('div');
+      bubble.className = 'max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm px-4 py-2.5 bg-indigo-600 text-white text-sm leading-relaxed shadow-2xs whitespace-pre-wrap break-words';
+      if (m.attachments && m.attachments.length) {
+        const attBox = document.createElement('div');
+        attBox.className = 'flex flex-wrap gap-1.5 mb-2';
+        m.attachments.forEach(a => {
+          if (a.kind === 'image') {
+            const img = document.createElement('img');
+            img.src = `data:${a.mime};base64,${a.data}`;
+            img.className = 'max-h-40 rounded-lg border border-white/20';
+            attBox.appendChild(img);
+          } else {
+            const chip = document.createElement('span');
+            chip.className = 'px-2 py-0.5 rounded-md bg-white/15 text-[11px] font-mono';
+            chip.textContent = `📎 ${a.name}`;
+            attBox.appendChild(chip);
+          }
+        });
+        bubble.appendChild(attBox);
+      }
+      if (m.content) bubble.appendChild(document.createTextNode(m.content));
+      wrap.appendChild(bubble);
+      return wrap;
+    }
+
+    const authorDot = state.dots.find(d => d.id === m.dotId) || getActiveDot();
+    wrap.className = 'max-w-4xl mx-auto flex items-start gap-3';
+    wrap.innerHTML = `
+      <span class="w-3 h-3 rounded-full mt-2 flex-none shadow-2xs" style="background:${authorDot.color}"></span>
+      <div class="flex-1 min-w-0 space-y-1">
+        <div class="flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+          <span>${esc(authorDot.name)}</span>
+        </div>
+        <div class="bot-body md-body text-sm sm:text-[15px] leading-relaxed ${m.error ? 'text-rose-500' : ''}"></div>
+      </div>`;
+    const body = wrap.querySelector('.bot-body');
+    fillBotMessage(body, m, false);
+    wrap._body = body;
+    return wrap;
+  }
+
+  function fillBotMessage(body, m, streaming) {
+    const toolsHtml = (m.tools || []).length
+      ? `<div class="flex flex-wrap gap-1.5 mb-2">${m.tools.map(t => `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">⚙ ${esc(t)}</span>`).join('')}</div>`
+      : '';
+    body.innerHTML = toolsHtml + renderMarkdown(m.content || '') + (streaming ? '<span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-ping ml-1"></span>' : '');
+  }
+
+  // ---------- SYSTEM PROMPT & HERRAMIENTAS AGÉNTICAS ----------
+  function buildDotSystemPrompt(dot) {
+    const mems = (state.memories[dot.id] || []).map(x => `- ${x}`).join('\n');
+    const docs = (state.knowledgeDocs[dot.id] || []).map(d => `### Documento: ${d.name}\n${d.content.slice(0, 6000)}`).join('\n\n');
+    const team = state.dots.filter(d => d.id !== dot.id).map(d => `@${d.name} (${d.role})`).join(', ');
+
+    return `${dot.system}
+
+Fecha y hora actual: ${new Date().toLocaleString('es-AR')}.
+Compañeros disponibles en el equipo: ${team || 'ninguno'}.
+${mems ? `\nMemoria persistente guardada:\n${mems}` : ''}
+${docs ? `\nBase de conocimiento fija:\n${docs}` : ''}
+
+Herramientas disponibles (invocalas con etiquetas exactas cuando necesites actuar):
+- Guardar recuerdo: [[SAVE_MEMORY: dato importante]]
+- Calcular expresión matemática/JS: [[CALC: expresión]]
+- Notificación de escritorio: [[NOTIFY: Título | Mensaje]]
+- Copiar al portapapeles: [[CLIPBOARD: texto]]
+- Leer web/API pública: [[FETCH_URL: https://...]]
+- Delegar subtarea a otro Dot: [[ASK_DOT: NombreDot | Instrucción]]
+- Trazar plan autónomo: [[TASK_PLAN: paso 1 | paso 2 | paso 3]]
+${localDirHandle || virtualFolderFiles.size ? '- Carpeta PC conectada: [[FS_LIST]], [[FS_READ: archivo]], [[FS_WRITE: archivo | contenido]]' : ''}
+${state.connectors.ghToken ? '- GitHub conectado: [[GH_LIST_REPOS]], [[GH_READ_FILE: owner/repo/ruta]], [[GH_CREATE_ISSUE: owner/repo | Título | Cuerpo]]' : ''}
+${state.connectors.notionToken ? '- Notion conectado: [[NOTION_SEARCH: consulta]], [[NOTION_CREATE_PAGE: parent_id | Título | Contenido]]' : ''}
+${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: consulta]], [[GMAIL_SEND: destino | asunto | cuerpo]], [[GDRIVE_SEARCH: consulta]], [[GDOCS_CREATE: Título | Contenido]], [[GCAL_LIST]], [[GCAL_CREATE: Título | ISO_inicio | ISO_fin | Descripción]]' : ''}`;
+  }
+
+  async function executeAgentTools(dot, reply) {
+    const text = reply.content || '';
+    const observations = [];
+
+    // 1. Planificación
+    const planMatch = text.match(/\[\[TASK_PLAN:\s*([^\]]+)\]\]/);
+    if (planMatch) {
+      const steps = planMatch[1].split('|').map(s => s.trim()).filter(Boolean);
+      $('agentPlanBar').classList.remove('hidden');
+      $('agentPlanSteps').innerHTML = steps.map((s, i) => `<div>${i + 1}. ${esc(s)}</div>`).join('');
+      reply.tools.push('Plan trazado');
+    }
+
+    // 2. Memoria
+    for (const m of text.matchAll(/\[\[SAVE_MEMORY:\s*([^\]]+)\]\]/g)) {
+      const item = m[1].trim();
+      if (!state.memories[dot.id]) state.memories[dot.id] = [];
+      if (!state.memories[dot.id].includes(item)) {
+        state.memories[dot.id].push(item);
+        reply.tools.push('Memoria guardada');
+      }
+    }
+
+    // 3. Calculadora
+    for (const m of text.matchAll(/\[\[CALC:\s*([^\]]+)\]\]/g)) {
+      try {
+        const res = Function(`"use strict"; return (${m[1]})`)();
+        reply.tools.push(`Cálculo: ${m[1]}`);
+        observations.push(`Resultado de [[CALC: ${m[1]}]] = ${res}`);
+      } catch (e) {
+        observations.push(`Error en cálculo: ${e.message}`);
+      }
+    }
+
+    // 4. Notificaciones & Portapapeles
+    for (const m of text.matchAll(/\[\[NOTIFY:\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
+      reply.tools.push('Notificación enviada');
+      if ('Notification' in window) {
+        if (Notification.permission === 'granted') new Notification(m[1].trim(), { body: m[2].trim() });
+        else Notification.requestPermission().then(p => { if (p === 'granted') new Notification(m[1].trim(), { body: m[2].trim() }); });
+      }
+    }
+    for (const m of text.matchAll(/\[\[CLIPBOARD:\s*([^\]]+)\]\]/g)) {
+      try {
+        await navigator.clipboard.writeText(m[1].trim());
+        reply.tools.push('Copiado al portapapeles');
+      } catch {}
+    }
+
+    // 5. Fetch URL
+    for (const m of text.matchAll(/\[\[FETCH_URL:\s*([^\]]+)\]\]/g)) {
+      const url = m[1].trim();
+      try {
+        reply.tools.push(`Leyendo ${url}`);
+        const r = await fetch(url);
+        const body = await r.text();
+        observations.push(`Contenido de ${url} (primeros 4000 chars):\n${body.slice(0, 4000)}`);
+      } catch (e) {
+        observations.push(`No se pudo leer ${url}: ${e.message}`);
+      }
+    }
+
+    // 6. Sistema de Archivos Local / Virtual
+    if (/\[\[FS_LIST\]\]/.test(text)) {
+      reply.tools.push('Listando carpeta PC');
+      if (localDirHandle) {
+        const names = [];
+        for await (const entry of localDirHandle.values()) names.push(`${entry.kind === 'directory' ? '📁' : '📄'} ${entry.name}`);
+        observations.push(`Archivos en ${localDirHandle.name}:\n${names.join('\n') || '(vacía)'}`);
+      } else if (virtualFolderFiles.size) {
+        observations.push(`Archivos cargados:\n${[...virtualFolderFiles.keys()].join('\n')}`);
+      } else {
+        observations.push('No hay carpeta conectada.');
+      }
+    }
+
+    for (const m of text.matchAll(/\[\[FS_READ:\s*([^\]]+)\]\]/g)) {
+      const fname = m[1].trim();
+      reply.tools.push(`Leyendo ${fname}`);
+      if (localDirHandle) {
+        try {
+          const fh = await localDirHandle.getFileHandle(fname);
+          const f = await fh.getFile();
+          observations.push(`Contenido de ${fname}:\n${(await f.text()).slice(0, 6000)}`);
+        } catch (e) { observations.push(`Error leyendo ${fname}: ${e.message}`); }
+      } else if (virtualFolderFiles.has(fname)) {
+        observations.push(`Contenido de ${fname}:\n${virtualFolderFiles.get(fname).slice(0, 6000)}`);
+      }
+    }
+
+    for (const m of text.matchAll(/\[\[FS_WRITE:\s*([^|\]]+)\|\s*([\s\S]*?)\]\]/g)) {
+      const fname = m[1].trim();
+      const content = m[2];
+      reply.tools.push(`Guardando ${fname}`);
+      if (localDirHandle) {
+        try {
+          const fh = await localDirHandle.getFileHandle(fname, { create: true });
+          const w = await fh.createWritable();
+          await w.write(content);
+          await w.close();
+          observations.push(`Archivo ${fname} escrito en disco correctamente.`);
+        } catch (e) { observations.push(`Error escribiendo ${fname}: ${e.message}`); }
+      } else {
+        virtualFolderFiles.set(fname, content);
+        observations.push(`Archivo ${fname} guardado en carpeta en memoria.`);
+      }
+    }
+
+    // 7. Delegación entre Dots
+    for (const m of text.matchAll(/\[\[ASK_DOT:\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
+      const targetName = m[1].trim().toLowerCase();
+      const task = m[2].trim();
+      const targetDot = state.dots.find(d => d.name.toLowerCase() === targetName);
+      if (targetDot && targetDot.id !== dot.id) {
+        reply.tools.push(`Consultando a @${targetDot.name}`);
+        const subReply = { role: 'assistant', content: '', tools: [] };
+        try {
+          await callModelWithFailover(targetDot, [{ role: 'user', content: task }], subReply, () => {}, 0);
+          observations.push(`Respuesta de @${targetDot.name}:\n${subReply.content}`);
+        } catch (e) {
+          observations.push(`Error consultando a @${targetDot.name}: ${e.message}`);
+        }
+      }
+    }
+
+    // 8. Conectores GitHub / Notion / Google Workspace
+    if (state.connectors.ghToken) {
+      if (/\[\[GH_LIST_REPOS\]\]/.test(text)) {
+        reply.tools.push('GitHub: Repositorios');
+        try {
+          const r = await fetch('https://api.github.com/user/repos?per_page=15&sort=updated', {
+            headers: { Authorization: `Bearer ${state.connectors.ghToken}` }
+          });
+          const data = await r.json();
+          observations.push(`Repositorios GitHub:\n${Array.isArray(data) ? data.map(x => `- ${x.full_name}`).join('\n') : JSON.stringify(data)}`);
+        } catch (e) { observations.push(`Error GitHub: ${e.message}`); }
+      }
+      for (const m of text.matchAll(/\[\[GH_CREATE_ISSUE:\s*([^|\]]+)\|\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
+        reply.tools.push('GitHub: Creando Issue');
+        try {
+          const r = await fetch(`https://api.github.com/repos/${m[1].trim()}/issues`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${state.connectors.ghToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: m[2].trim(), body: m[3].trim() })
+          });
+          const data = await r.json();
+          observations.push(`Issue creado en GitHub: ${data.html_url || JSON.stringify(data)}`);
+        } catch (e) { observations.push(`Error creando issue: ${e.message}`); }
+      }
+    }
+
+    if (state.connectors.googleToken) {
+      const gHeaders = { Authorization: `Bearer ${state.connectors.googleToken}`, 'Content-Type': 'application/json' };
+      for (const m of text.matchAll(/\[\[GMAIL_SEARCH:\s*([^\]]+)\]\]/g)) {
+        reply.tools.push('Gmail: Buscando');
+        try {
+          const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q=${encodeURIComponent(m[1].trim())}`, { headers: gHeaders });
+          const data = await r.json();
+          observations.push(`Resultados Gmail: ${JSON.stringify(data.messages || [])}`);
+        } catch (e) { observations.push(`Error Gmail: ${e.message}`); }
+      }
+      for (const m of text.matchAll(/\[\[GDRIVE_SEARCH:\s*([^\]]+)\]\]/g)) {
+        reply.tools.push('Google Drive: Buscando');
+        try {
+          const q = `name contains '${m[1].trim().replace(/'/g, "\\'")}' and trashed = false`;
+          const r = await fetch(`https://www.googleapis.com/drive/v3/files?pageSize=10&q=${encodeURIComponent(q)}`, { headers: gHeaders });
+          const data = await r.json();
+          observations.push(`Archivos en Drive: ${JSON.stringify(data.files || [])}`);
+        } catch (e) { observations.push(`Error Drive: ${e.message}`); }
+      }
+    }
+
+    return observations;
+  }
+
+  // ---------- STREAMING & FAILOVER ----------
+  function formatMessageForGemini(m) {
+    const parts = [];
+    (m.attachments || []).forEach(a => {
+      if (a.kind === 'text') parts.push({ text: `Archivo "${a.name}":\n\`\`\`\n${a.text}\n\`\`\`` });
+      else parts.push({ inlineData: { mimeType: a.mime, data: a.data } });
+    });
+    if (m.content) parts.push({ text: m.content });
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  }
+
+  function formatMessageForOpenAI(m) {
+    if (!(m.attachments && m.attachments.length)) return { role: m.role, content: m.content };
+    const content = [];
+    m.attachments.forEach(a => {
+      if (a.kind === 'text') content.push({ type: 'text', text: `Archivo "${a.name}":\n\`\`\`\n${a.text}\n\`\`\`` });
+      else if (a.kind === 'image') content.push({ type: 'image_url', image_url: { url: `data:${a.mime};base64,${a.data}` } });
+    });
+    if (m.content) content.push({ type: 'text', text: m.content });
+    return { role: m.role, content };
+  }
+
+  async function callSingleProviderStream(dot, messages, reply, onProgress, creds) {
+    abortController = new AbortController();
+    const prov = creds.provider;
+    const base = (creds.base || PROVIDERS[prov].base).replace(/\/+$/, '');
+    const model = (state.cfg.routingMode === 'manual' && prov === state.cfg.provider && dot.model?.trim())
+      ? dot.model.trim()
+      : creds.model;
+    const sysPrompt = buildDotSystemPrompt(dot);
+    const temp = Number(dot.temp ?? 0.7);
+
+    let url, headers, body;
+    if (prov === 'gemini') {
+      url = `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+      headers = { 'Content-Type': 'application/json', 'x-goog-api-key': creds.key };
+      body = {
+        contents: messages.map(formatMessageForGemini),
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        generationConfig: { temperature: temp }
+      };
+      if (state.cfg.webSearch) body.tools = [{ google_search: {} }];
+    } else if (prov === 'anthropic') {
+      url = `${base}/v1/messages`;
+      headers = {
+        'Content-Type': 'application/json',
+        'x-api-key': creds.key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      };
+      body = {
+        model,
+        max_tokens: 4096,
+        temperature: temp,
+        system: sysPrompt,
+        stream: true,
+        messages: messages.map(m => ({ role: m.role, content: m.content }))
+      };
+    } else {
+      url = `${base}/chat/completions`;
+      headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${creds.key}` };
+      body = {
+        model,
+        temperature: temp,
+        stream: true,
+        messages: [{ role: 'system', content: sysPrompt }, ...messages.map(formatMessageForOpenAI)]
+      };
+    }
+
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: abortController.signal });
+    if (!res.ok) {
+      let detail = '';
+      try { const j = await res.json(); detail = j.error?.message || ''; } catch {}
+      throw new Error(`HTTP ${res.status}${detail ? `: ${detail}` : ''}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.search(/\r?\n\r?\n/)) >= 0) {
+        const block = buffer.slice(0, idx);
+        buffer = buffer.slice(idx).replace(/^\r?\n\r?\n/, '');
+        const data = block.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
+        if (!data || data === '[DONE]') continue;
+        let ev;
+        try { ev = JSON.parse(data); } catch { continue; }
+
+        if (prov === 'gemini') {
+          if (ev.error) throw new Error(ev.error.message || 'Error Gemini');
+          const parts = ev.candidates?.[0]?.content?.parts || [];
+          parts.forEach(p => { if (p.text && !p.thought) reply.content += p.text; });
+        } else if (prov === 'anthropic') {
+          if (ev.type === 'content_block_delta' && ev.delta?.text) reply.content += ev.delta.text;
+          else if (ev.type === 'error') throw new Error(ev.error?.message || 'Error Anthropic');
+        } else {
+          const delta = ev.choices?.[0]?.delta;
+          if (delta?.content) reply.content += delta.content;
+          if (ev.error) throw new Error(ev.error.message || 'Error proveedor');
+        }
+        onProgress();
+      }
+    }
+  }
+
+  async function callModelWithFailover(dot, messages, reply, onProgress, step = 0) {
+    const effort = assessTaskEffort(dot, messages, step);
+    const candidates = state.cfg.autoFailover !== false
+      ? getConfiguredProviders(effort)
+      : getConfiguredProviders(effort).slice(0, 1);
+
+    if (!candidates.length) {
+      throw new Error('No hay claves API configuradas.');
+    }
+
+    let lastErr = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const creds = candidates[i];
+      try {
+        if (i > 0) {
+          reply.content = '';
+          const tag = `Auto-Failover → ${PROVIDERS[creds.provider]?.short || creds.provider} (${creds.model})`;
+          if (!reply.tools.includes(tag)) reply.tools.push(tag);
+          onProgress();
+        }
+        await callSingleProviderStream(dot, messages, reply, onProgress, creds);
+        providerCooldowns.delete(creds.provider);
+        lastRoutedLabel = `${PROVIDERS[creds.provider]?.short || creds.provider} · ${creds.model} (${effort === 'heavy' ? 'Alto esfuerzo' : 'Ágil'})`;
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') throw err;
+        lastErr = err;
+        providerCooldowns.set(creds.provider, Date.now() + 2 * 60 * 1000);
+        console.warn(`[Auto-Router] Falló ${creds.provider} (${creds.model}):`, err.message);
+      }
+    }
+    throw lastErr || new Error('Todos los proveedores configurados fallaron.');
+  }
+
+  async function runDemoSimulation(dot, userText, reply, onProgress) {
+    const wantsKanban = /kanban|tablero|app|html/i.test(userText);
+    const demoResponse = wantsKanban
+      ? `¡Listo! Armé un tablero Kanban interactivo en tu **Computadora** para que puedas agregar y mover tareas:\n\n\`\`\`html\n<!doctype html>\n<html><head><meta charset="utf-8"><title>Tablero Kanban</title>\n<style>body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:20px;margin:0}.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.col{background:#1e293b;padding:14px;border-radius:12px;min-height:240px}.card{background:#334155;padding:10px;border-radius:8px;margin-bottom:8px;cursor:pointer}input{padding:8px;border-radius:8px;border:0;width:70%}button{padding:8px 14px;border-radius:8px;border:0;background:#6366f1;color:#fff;cursor:pointer}</style></head>\n<body><h2>📋 Tablero de ${esc(dot.name)}</h2><div style="margin-bottom:14px"><input id="t" placeholder="Nueva tarea..."><button onclick="add()">Agregar</button></div><div class="cols"><div class="col" id="c1"><h3>Por hacer</h3><div class="card" onclick="move(this)">Revisar arquitectura</div></div><div class="col" id="c2"><h3>En progreso</h3></div><div class="col" id="c3"><h3>Hecho</h3></div></div><script>function add(){const v=document.getElementById('t').value;if(!v)return;const d=document.createElement('div');d.className='card';d.textContent=v;d.onclick=()=>move(d);document.getElementById('c1').appendChild(d);document.getElementById('t').value='';}function move(el){const p=el.parentElement.id;document.getElementById(p==='c1'?'c2':p==='c2'?'c3':'c1').appendChild(el);}<\/script></body></html>\n\`\`\``
+      : `Estoy en modo **Desconectado**. Cuando cargues tu clave API en **Configurar clave API** (abajo a la izquierda), voy a responder en tiempo real usando enrutamiento inteligente por esfuerzo y failover automático.`;
+
+    for (const chunk of demoResponse.split(/(?<=\s)/)) {
+      reply.content += chunk;
+      onProgress();
+      await new Promise(r => setTimeout(r, 18));
+    }
+  }
+
+  async function sendMessage(rawText) {
+    if (isBusy) return;
+    let text = rawText.trim();
+    const atts = [...pendingAttachments];
+    pendingAttachments = [];
+    renderAttachmentTray();
+    if (!text && !atts.length) return;
+
+    // Detectar @mención inicial para cambiar al Dot mencionado
+    const mentionMatch = text.match(/^@([a-zA-Z0-9_-]+)\s+([\s\S]+)/);
+    if (mentionMatch) {
+      const target = state.dots.find(d => d.name.toLowerCase() === mentionMatch[1].toLowerCase());
+      if (target) {
+        state.activeDotId = target.id;
+        text = mentionMatch[2];
+      }
+    }
+
+    const dot = getActiveDot();
+    const th = getActiveThread();
+    if (th.messages.length === 0 && text) {
+      th.title = text.slice(0, 36) + (text.length > 36 ? '…' : '');
+    }
+
+    th.messages.push({ id: uid(), role: 'user', content: text, attachments: atts });
+    const reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [] };
+    th.messages.push(reply);
+    th.updatedAt = Date.now();
+
+    isBusy = true;
+    renderSidebar();
+    renderHeader();
+    renderChat();
+
+    const msgNode = $('chatLog').lastElementChild;
+    const onProgress = () => {
+      if (msgNode && msgNode._body) fillBotMessage(msgNode._body, reply, true);
+      $('chatLog').scrollTop = $('chatLog').scrollHeight;
+    };
+
+    try {
+      const hasKeys = getConfiguredProviders().length > 0;
+      if (!hasKeys) {
+        await runDemoSimulation(dot, text, reply, onProgress);
+      } else {
+        const maxSteps = state.cfg.autoMode ? 8 : 1;
+        const loopHistory = th.messages.slice(0, -1).filter(m => !m.error);
+        for (let step = 0; step < maxSteps; step++) {
+          if (step > 0) reply.content = '';
+          await callModelWithFailover(dot, loopHistory, reply, onProgress, step);
+          const observations = await executeAgentTools(dot, reply);
+          onProgress();
+          if (!observations.length) break;
+          loopHistory.push({ role: 'assistant', content: reply.content });
+          loopHistory.push({ role: 'user', content: `Observaciones de herramientas:\n${observations.join('\n\n')}` });
+        }
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        reply.error = true;
+        reply.content = (reply.content ? reply.content + '\n\n' : '') + `⚠️ ${err.message}`;
+      }
+    } finally {
+      isBusy = false;
+      abortController = null;
+      await persistState();
+      renderSidebar();
+      renderHeader();
+      renderChat();
+      if (artifacts.length > 0 && /html|svg/.test(artifacts[artifacts.length - 1].lang)) {
+        toggleComputerPanel(true);
+      }
+    }
+  }
+
+  // ---------- ADJUNTOS ----------
+  async function handleFiles(fileList) {
+    for (const f of Array.from(fileList)) {
+      if (f.size > 15 * 1024 * 1024) { toast(`${f.name} supera 15 MB.`); continue; }
+      const att = { id: uid(), name: f.name, mime: f.type || 'application/octet-stream' };
+      if (f.type.startsWith('image/')) {
+        att.kind = 'image';
+        att.data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(f); });
+      } else if (f.type.startsWith('text/') || /\.(md|json|csv|js|ts|py|html|css)$/i.test(f.name)) {
+        att.kind = 'text';
+        att.text = await f.text();
+      } else {
+        att.kind = 'file';
+        att.data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(f); });
+      }
+      pendingAttachments.push(att);
+    }
+    renderAttachmentTray();
+  }
+
+  function renderAttachmentTray() {
+    const tray = $('attachmentTray');
+    tray.classList.toggle('hidden', pendingAttachments.length === 0);
+    tray.innerHTML = pendingAttachments.map(a => `
+      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 text-xs">
+        <span class="truncate max-w-[140px]">📎 ${esc(a.name)}</span>
+        <button type="button" onclick="removeAttachment('${a.id}')" class="text-slate-400 hover:text-rose-500">✕</button>
+      </div>`).join('');
+  }
+
+  // ---------- ACCIONES GLOBALES WINDOW ----------
+  window.removeAttachment = id => { pendingAttachments = pendingAttachments.filter(a => a.id !== id); renderAttachmentTray(); };
+  window.quickPrompt = txt => { $('msgInput').value = txt; $('composerForm').requestSubmit(); };
+  window.toggleLeftSidebar = show => {
+    const sb = $('leftSidebar'), bd = $('leftBackdrop');
+    const open = show !== undefined ? show : sb.classList.contains('-translate-x-full');
+    sb.classList.toggle('-translate-x-full', !open);
+    bd.classList.toggle('hidden', !open);
+  };
+  window.selectDot = id => {
+    state.activeDotId = id;
+    const th = state.threads.find(t => t.dotId === id);
+    if (th) state.activeThreadId = th.id;
+    else {
+      const newTh = { id: uid(), dotId: id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+      state.threads.unshift(newTh);
+      state.activeThreadId = newTh.id;
+    }
+    toggleLeftSidebar(false);
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+  };
+  window.selectThread = id => { state.activeThreadId = id; toggleLeftSidebar(false); renderSidebar(); renderHeader(); renderChat(); persistState(); };
+  window.createNewThread = () => {
+    const dot = getActiveDot();
+    const th = { id: uid(), dotId: dot.id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+    state.threads.unshift(th);
+    state.activeThreadId = th.id;
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+  };
+  window.deleteThread = id => {
+    state.threads = state.threads.filter(t => t.id !== id);
+    if (state.activeThreadId === id) state.activeThreadId = '';
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+  };
+
+  window.toggleToolsMenu = e => { e.stopPropagation(); $('toolsDropdown').classList.toggle('hidden'); };
+  window.closeToolsMenu = () => $('toolsDropdown').classList.add('hidden');
+  window.toggleAutoMode = () => { state.cfg.autoMode = !state.cfg.autoMode; renderHeader(); persistState(); };
+  window.toggleWebTool = () => { state.cfg.webSearch = !state.cfg.webSearch; renderHeader(); persistState(); };
+
+  window.toggleComputerPanel = show => {
+    const p = $('computerPanel');
+    const open = show !== undefined ? show : p.classList.contains('hidden');
+    p.classList.toggle('hidden', !open);
+  };
+  window.setComputerTab = tab => {
+    computerTab = tab;
+    $('previewFrame').classList.toggle('hidden', tab !== 'preview');
+    $('codeView').classList.toggle('hidden', tab !== 'code');
+    $('consoleView').classList.toggle('hidden', tab !== 'console');
+  };
+  window.selectArtifact = idx => { activeArtifactIndex = Number(idx); renderComputerView(); };
+  window.openCodeInComputer = btn => {
+    const code = btn.closest('pre').querySelector('code').textContent;
+    artifacts.push({ id: uid(), title: `Fragmento ${artifacts.length + 1}`, lang: 'html', code });
+    activeArtifactIndex = artifacts.length - 1;
+    syncArtifactsFromThread();
+    renderComputerView();
+    toggleComputerPanel(true);
+  };
+  window.copyArtifactCode = async () => {
+    const art = artifacts[activeArtifactIndex];
+    if (!art) return;
+    try { await navigator.clipboard.writeText(art.code); toast('Código copiado'); } catch {}
+  };
+  window.downloadArtifact = () => {
+    const art = artifacts[activeArtifactIndex];
+    if (!art) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([art.code], { type: 'text/plain' }));
+    a.download = `${art.title.replace(/[^a-z0-9_-]/gi, '_')}.${art.lang || 'html'}`;
+    a.click();
+  };
+  window.clearComputerConsole = () => { consoleLogs = []; $('consoleOutput').innerHTML = ''; $('btnAutoFix').classList.add('hidden'); };
+  window.triggerAutoFix = () => {
+    const lastErr = consoleLogs.filter(l => l.level === 'error').pop();
+    if (lastErr) quickPrompt(`La app en la Computadora arrojó este error en consola: "${lastErr.msg}". Corregilo y devolvé el código completo.`);
+  };
+
+  // Carpeta Local PC
+  window.mountLocalFolder = async () => {
+    if ('showDirectoryPicker' in window) {
+      try {
+        localDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        renderHeader();
+        toast(`Carpeta "${localDirHandle.name}" conectada`);
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.webkitdirectory = true;
+    inp.onchange = async () => {
+      virtualFolderFiles.clear();
+      for (const f of Array.from(inp.files || [])) {
+        if (f.size < 512 * 1024) virtualFolderFiles.set(f.webkitRelativePath || f.name, await f.text());
+      }
+      renderHeader();
+      toast(`${virtualFolderFiles.size} archivos cargados en memoria`);
+    };
+    inp.click();
+  };
+
+  // Bóveda APIs
+  function shouldShowBaseInput(p) {
+    return ['openai', 'xkiro', 'nvidia', 'qwen', 'kimi', 'glm', 'deepseek'].includes(p);
+  }
+  function syncDraftVaultFromInputs() {
+    if (!state.cfg.vault) state.cfg.vault = {};
+    const p = editingProviderKey;
+    state.cfg.vault[p] = {
+      key: $('cfgKey').value.trim(),
+      model: $('cfgModel').value.trim() || PROVIDERS[p].model,
+      base: $('cfgBase').value.trim() || PROVIDERS[p].base
+    };
+  }
+  function renderVaultStatusGrid() {
+    const vault = state.cfg.vault || {};
+    $('vaultStatusGrid').innerHTML = Object.entries(PROVIDERS).map(([k, info]) => {
+      const has = Boolean(vault[k]?.key?.trim());
+      return `<div class="px-2 py-1 rounded-lg border text-[11px] flex items-center justify-between ${has ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-slate-200 dark:border-slate-800 text-slate-400'}">
+        <span class="truncate">${esc(info.short)}</span>
+        <span>${has ? '● Lista' : '○ Vacía'}</span>
+      </div>`;
+    }).join('');
+  }
+  window.onProviderChange = () => {
+    syncDraftVaultFromInputs();
+    const p = $('cfgProvider').value;
+    editingProviderKey = p;
+    const entry = state.cfg.vault[p] || PROVIDERS[p];
+    $('cfgBase').value = entry.base || PROVIDERS[p].base;
+    $('cfgKey').value = entry.key || '';
+    $('cfgModel').value = entry.model || PROVIDERS[p].model;
+    $('cfgBaseWrap').classList.toggle('hidden', !shouldShowBaseInput(p));
+    renderVaultStatusGrid();
+  };
+  window.onRoutingModeChange = () => {
+    $('cfgModelWrap').classList.toggle('hidden', $('cfgRoutingMode').value !== 'manual');
+  };
+  window.openGlobalSettings = () => {
+    editingProviderKey = state.cfg.provider;
+    if (!state.cfg.vault) state.cfg.vault = {};
+    if (!state.cfg.vault[editingProviderKey]?.key && state.cfg.key) {
+      state.cfg.vault[editingProviderKey] = { key: state.cfg.key, model: state.cfg.model, base: state.cfg.base };
+    }
+    const entry = state.cfg.vault[editingProviderKey] || PROVIDERS[editingProviderKey];
+    $('cfgProvider').value = editingProviderKey;
+    $('cfgBase').value = entry.base || PROVIDERS[editingProviderKey].base;
+    $('cfgKey').value = entry.key || '';
+    $('cfgModel').value = entry.model || PROVIDERS[editingProviderKey].model;
+    $('cfgRoutingMode').value = state.cfg.routingMode || 'auto';
+    $('cfgTheme').value = state.cfg.theme;
+    $('cfgAutoFailover').checked = state.cfg.autoFailover !== false;
+    $('cfgBaseWrap').classList.toggle('hidden', !shouldShowBaseInput(editingProviderKey));
+    $('cfgModelWrap').classList.toggle('hidden', $('cfgRoutingMode').value !== 'manual');
+    renderVaultStatusGrid();
+    $('globalSettingsModal').showModal();
+  };
+  window.saveGlobalSettings = async () => {
+    syncDraftVaultFromInputs();
+    const p = $('cfgProvider').value;
+    const activeEntry = state.cfg.vault[p] || {};
+    state.cfg.provider = p;
+    state.cfg.base = activeEntry.base || PROVIDERS[p].base;
+    state.cfg.key = activeEntry.key || '';
+    state.cfg.model = activeEntry.model || PROVIDERS[p].model;
+    state.cfg.routingMode = $('cfgRoutingMode').value || 'auto';
+    state.cfg.theme = $('cfgTheme').value;
+    state.cfg.autoFailover = $('cfgAutoFailover').checked;
+    applyTheme();
+    await persistState();
+    renderSidebar();
+    renderHeader();
+    $('globalSettingsModal').close();
+    const totalKeys = getConfiguredProviders().length;
+    toast(`Bóveda guardada (${totalKeys} proveedor${totalKeys === 1 ? '' : 'es'} en modo ${state.cfg.routingMode === 'auto' ? 'Automático' : 'Manual'})`);
+  };
+  window.resetAllData = async () => {
+    indexedDB.deleteDatabase('mis_dots_studio_v2');
+    location.reload();
+  };
+
+  // Perfil Dot
+  window.openDotModal = (dotId = null) => {
+    const dot = dotId ? state.dots.find(d => d.id === dotId) : null;
+    $('profileDotId').value = dot ? dot.id : '';
+    $('dotProfileTitle').textContent = dot ? `Editar ${dot.name}` : 'Nuevo Dot';
+    $('profileDotName').value = dot ? dot.name : '';
+    $('profileDotRole').value = dot ? dot.role : 'Especialista';
+    $('profileDotModel').value = dot ? (dot.model || '') : '';
+    $('profileDotTemp').value = dot ? (dot.temp ?? 0.7) : 0.7;
+    $('profileTempVal').textContent = $('profileDotTemp').value;
+    $('profileDotSystem').value = dot ? dot.system : 'Sos un agente autónomo experto. Respondé con precisión y claridad.';
+    $('btnDeleteDot').classList.toggle('hidden', !dot || state.dots.length <= 1);
+    const chosenColor = dot ? dot.color : DOT_COLORS[state.dots.length % DOT_COLORS.length];
+    $('profileColorPicker').innerHTML = DOT_COLORS.map(c => `<button type="button" onclick="selectDotColor('${c}', this)" data-color="${c}" class="w-6 h-6 rounded-full border-2 ${c === chosenColor ? 'border-white scale-110' : 'border-transparent'}" style="background:${c}"></button>`).join('');
+    $('dotProfileModal').showModal();
+  };
+  window.openActiveDotModal = () => openDotModal(getActiveDot().id);
+  window.selectDotColor = (c, btn) => {
+    $('profileColorPicker').querySelectorAll('button').forEach(b => b.classList.remove('border-white', 'scale-110'));
+    btn.classList.add('border-white', 'scale-110');
+  };
+  window.saveDotProfile = async () => {
+    const id = $('profileDotId').value;
+    const name = $('profileDotName').value.trim() || 'Dot';
+    const role = $('profileDotRole').value.trim() || 'Agente';
+    const model = $('profileDotModel').value.trim();
+    const temp = Number($('profileDotTemp').value);
+    const system = $('profileDotSystem').value.trim();
+    const activeColorBtn = $('profileColorPicker').querySelector('.border-white');
+    const color = activeColorBtn ? activeColorBtn.dataset.color : '#ffc93c';
+
+    if (id) {
+      const idx = state.dots.findIndex(d => d.id === id);
+      if (idx >= 0) state.dots[idx] = { ...state.dots[idx], name, role, model, temp, system, color };
+    } else {
+      const newDot = { id: uid(), name, role, model, temp, system, color };
+      state.dots.push(newDot);
+      state.activeDotId = newDot.id;
+      createNewThread();
+    }
+    await persistState();
+    renderSidebar(); renderHeader(); $('dotProfileModal').close();
+  };
+  window.deleteDotProfile = async () => {
+    const id = $('profileDotId').value;
+    if (!id || state.dots.length <= 1) return;
+    state.dots = state.dots.filter(d => d.id !== id);
+    if (state.activeDotId === id) state.activeDotId = state.dots[0].id;
+    await persistState();
+    renderSidebar(); renderHeader(); renderChat(); $('dotProfileModal').close();
+  };
+
+  // Memoria & Conocimiento
+  window.openMemoryModal = () => {
+    const dot = getActiveDot();
+    $('memoryModalTitle').textContent = `Memoria de ${dot.name}`;
+    const mems = state.memories[dot.id] || [];
+    $('memoryList').innerHTML = mems.length
+      ? mems.map((m, i) => `<div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-[#0d1117]"><span>${esc(m)}</span><button type="button" onclick="removeMemory(${i})" class="text-rose-500">✕</button></div>`).join('')
+      : '<p class="text-slate-400">Sin recuerdos guardados aún.</p>';
+    const docs = state.knowledgeDocs[dot.id] || [];
+    $('knowledgeList').innerHTML = docs.map((d, i) => `<div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-[#0d1117]"><span>📄 ${esc(d.name)}</span><button type="button" onclick="removeKnowledgeDoc(${i})" class="text-rose-500">✕</button></div>`).join('');
+    $('memoryModal').showModal();
+  };
+  window.addManualMemory = async () => {
+    const val = $('newMemoryInput').value.trim();
+    if (!val) return;
+    const dot = getActiveDot();
+    if (!state.memories[dot.id]) state.memories[dot.id] = [];
+    state.memories[dot.id].push(val);
+    $('newMemoryInput').value = '';
+    await persistState(); openMemoryModal(); renderHeader();
+  };
+  window.removeMemory = async idx => {
+    const dot = getActiveDot();
+    state.memories[dot.id].splice(idx, 1);
+    await persistState(); openMemoryModal(); renderHeader();
+  };
+  window.uploadKnowledgeDoc = async inp => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    const dot = getActiveDot();
+    if (!state.knowledgeDocs[dot.id]) state.knowledgeDocs[dot.id] = [];
+    state.knowledgeDocs[dot.id].push({ name: f.name, content: await f.text() });
+    inp.value = '';
+    await persistState(); openMemoryModal(); renderHeader();
+  };
+  window.removeKnowledgeDoc = async idx => {
+    const dot = getActiveDot();
+    state.knowledgeDocs[dot.id].splice(idx, 1);
+    await persistState(); openMemoryModal(); renderHeader();
+  };
+
+  // Conectores
+  window.openConnectorsModal = () => {
+    const c = state.connectors;
+    $('connGoogleClientId').value = c.googleClientId || '';
+    $('connGhToken').value = c.ghToken || '';
+    $('connGhDefaultRepo').value = c.ghRepo || '';
+    $('connNotionToken').value = c.notionToken || '';
+    $('connNotionPageId').value = c.notionPageId || '';
+    $('connApiBase').value = c.apiBase || '';
+    $('connApiBearer').value = c.apiBearer || '';
+    $('googleWsStatusTag').textContent = c.googleToken ? 'Conectado' : 'Desconectado';
+    $('btnDisconnectGoogle').classList.toggle('hidden', !c.googleToken);
+    $('ghStatusTag').textContent = c.ghToken ? 'Activo' : 'Inactivo';
+    $('notionStatusTag').textContent = c.notionToken ? 'Activo' : 'Inactivo';
+    renderWebhooksList();
+    $('connectorsModal').showModal();
+  };
+  function renderWebhooksList() {
+    $('webhooksList').innerHTML = (state.connectors.webhooks || []).map((w, i) => `<div class="flex items-center justify-between px-2 py-1 rounded bg-white dark:bg-[#161b26]"><span>⚡ ${esc(w.name)}</span><button type="button" onclick="removeWebhook(${i})" class="text-rose-500">✕</button></div>`).join('');
+  }
+  window.addWebhookConnector = () => {
+    const name = $('whName').value.trim(), url = $('whUrl').value.trim();
+    if (!name || !url) return;
+    state.connectors.webhooks.push({ name, url });
+    $('whName').value = ''; $('whUrl').value = '';
+    renderWebhooksList();
+  };
+  window.removeWebhook = i => { state.connectors.webhooks.splice(i, 1); renderWebhooksList(); };
+  window.connectGoogleWorkspace = () => {
+    const clientId = $('connGoogleClientId').value.trim();
+    if (!clientId) { toast('Ingresá tu Google OAuth Client ID primero'); return; }
+    state.connectors.googleClientId = clientId;
+    if (!window.google?.accounts?.oauth2) { toast('Cargando SDK de Google, reintentá en un segundo'); return; }
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar',
+      callback: async resp => {
+        if (resp.access_token) {
+          state.connectors.googleToken = resp.access_token;
+          await persistState();
+          openConnectorsModal();
+          renderHeader();
+          toast('Google Workspace conectado');
+        }
+      }
+    });
+    client.requestAccessToken();
+  };
+  window.disconnectGoogleWorkspace = async () => {
+    state.connectors.googleToken = '';
+    await persistState();
+    openConnectorsModal();
+    renderHeader();
+  };
+  window.saveConnectorsModal = async () => {
+    state.connectors.googleClientId = $('connGoogleClientId').value.trim();
+    state.connectors.ghToken = $('connGhToken').value.trim();
+    state.connectors.ghRepo = $('connGhDefaultRepo').value.trim();
+    state.connectors.notionToken = $('connNotionToken').value.trim();
+    state.connectors.notionPageId = $('connNotionPageId').value.trim();
+    state.connectors.apiBase = $('connApiBase').value.trim();
+    state.connectors.apiBearer = $('connApiBearer').value.trim();
+    await persistState();
+    renderHeader();
+    $('connectorsModal').close();
+    toast('Conectores guardados');
+  };
+
+  // Rutinas Autónomas
+  window.openScheduleModal = () => {
+    $('schedDotId').innerHTML = state.dots.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
+    $('schedulesList').innerHTML = (state.schedules || []).map((s, i) => {
+      const d = state.dots.find(x => x.id === s.dotId);
+      return `<div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-[#0d1117]"><div><b>${esc(d?.name || 'Dot')}</b> (c/${s.interval}m): ${esc(s.prompt)}</div><button type="button" onclick="removeSchedule(${i})" class="text-rose-500">✕</button></div>`;
+    }).join('');
+    $('scheduleModal').showModal();
+  };
+  window.addSchedule = async () => {
+    const dotId = $('schedDotId').value;
+    const interval = Number($('schedInterval').value);
+    const prompt = $('schedPrompt').value.trim();
+    if (!prompt) return;
+    state.schedules.push({ id: uid(), dotId, interval, prompt, lastRun: Date.now() });
+    $('schedPrompt').value = '';
+    await persistState(); openScheduleModal(); renderHeader();
+  };
+  window.removeSchedule = async i => { state.schedules.splice(i, 1); await persistState(); openScheduleModal(); renderHeader(); };
+
+  // Llamada de Voz
+  let recognition = null, callTimerInt = null, callSeconds = 0, voiceMuted = false;
+  window.openVoiceCallModal = () => {
+    const dot = getActiveDot();
+    $('voiceDotName').textContent = dot.name;
+    $('voiceOrbCore').style.background = dot.color;
+    $('voiceCallModal').showModal();
+    callSeconds = 0;
+    callTimerInt = setInterval(() => {
+      callSeconds++;
+      const m = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+      const s = String(callSeconds % 60).padStart(2, '0');
+      $('callTimer').textContent = `${m}:${s}`;
+    }, 1000);
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      recognition = new SR();
+      recognition.lang = 'es-AR';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.onresult = async e => {
+        let finalTxt = '', interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) finalTxt += e.results[i][0].transcript;
+          else interim += e.results[i][0].transcript;
+        }
+        $('voiceLiveTranscript').textContent = finalTxt || interim || 'Escuchando…';
+        if (finalTxt.trim() && !isBusy) {
+          $('voiceCallStatus').textContent = 'Pensando…';
+          await sendMessage(finalTxt.trim());
+          const lastBot = [...getActiveThread().messages].reverse().find(m => m.role === 'assistant');
+          if (lastBot && 'speechSynthesis' in window) {
+            $('voiceCallStatus').textContent = 'Hablando…';
+            const u = new SpeechSynthesisUtterance(lastBot.content.replace(/```[\s\S]*?```/g, 'Código generado en pantalla.'));
+            u.lang = 'es-AR';
+            u.onend = () => { $('voiceCallStatus').textContent = 'Escuchando tu voz…'; };
+            speechSynthesis.speak(u);
+          }
+        }
+      };
+      try { recognition.start(); } catch {}
+    } else {
+      $('voiceCallStatus').textContent = 'Tu navegador no soporta reconocimiento de voz';
+    }
+  };
+  window.toggleVoiceMute = () => {
+    voiceMuted = !voiceMuted;
+    $('btnToggleMic').style.opacity = voiceMuted ? '0.4' : '1';
+    if (recognition) { try { voiceMuted ? recognition.stop() : recognition.start(); } catch {} }
+  };
+  window.endVoiceCall = () => {
+    clearInterval(callTimerInt);
+    if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    $('voiceCallModal').close();
+  };
+
+  // ---------- INICIALIZACIÓN ----------
+  async function init() {
+    try {
+      const saved = await db.get('studio_state');
+      if (saved) {
+        state = Object.assign(state, saved);
+        state.cfg = Object.assign({
+          provider: 'gemini',
+          base: PROVIDERS.gemini.base,
+          key: '',
+          model: PROVIDERS.gemini.model,
+          routingMode: 'auto',
+          theme: 'auto',
+          webSearch: true,
+          autoMode: true,
+          autoFailover: true,
+          vault: {}
+        }, saved.cfg || {});
+        if (!state.cfg.vault) state.cfg.vault = {};
+        if (state.cfg.key && !state.cfg.vault[state.cfg.provider]?.key) {
+          state.cfg.vault[state.cfg.provider] = { key: state.cfg.key, model: state.cfg.model, base: state.cfg.base };
+        }
+      }
+    } catch {}
+
+    applyTheme();
+    renderSidebar();
+    renderHeader();
+    renderChat();
+
+    const msgInput = $('msgInput');
+    msgInput.addEventListener('input', () => {
+      msgInput.style.height = 'auto';
+      msgInput.style.height = Math.min(msgInput.scrollHeight, 144) + 'px';
+      const m = msgInput.value.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
+      const popup = $('mentionPopup');
+      if (m) {
+        const q = m[1].toLowerCase();
+        const matches = state.dots.filter(d => d.name.toLowerCase().startsWith(q));
+        popup.classList.toggle('hidden', matches.length === 0);
+        popup.innerHTML = matches.map(d => `<button type="button" onclick="insertMention('${d.name}')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${d.color}"></span>@${esc(d.name)}</button>`).join('');
+      } else {
+        popup.classList.add('hidden');
+      }
+    });
+    window.insertMention = name => {
+      msgInput.value = msgInput.value.replace(/@[a-zA-Z0-9_-]*$/, `@${name} `);
+      $('mentionPopup').classList.add('hidden');
+      msgInput.focus();
+    };
+    msgInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && matchMedia('(hover:hover)').matches) {
+        e.preventDefault();
+        $('composerForm').requestSubmit();
+      }
+    });
+    msgInput.addEventListener('paste', e => {
+      const files = Array.from(e.clipboardData?.files || []);
+      if (files.length) { e.preventDefault(); handleFiles(files); }
+    });
+
+    $('fileInput').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+    $('composerForm').addEventListener('submit', e => {
+      e.preventDefault();
+      if (isBusy) { if (abortController) abortController.abort(); return; }
+      const val = msgInput.value;
+      msgInput.value = '';
+      msgInput.style.height = 'auto';
+      sendMessage(val);
+    });
+
+    document.addEventListener('click', () => closeToolsMenu());
+    window.addEventListener('message', e => {
+      if (e.data?.type === 'dot-console') {
+        consoleLogs.push(e.data);
+        $('consoleCount').textContent = consoleLogs.length;
+        $('consoleCount').classList.remove('hidden');
+        const line = document.createElement('div');
+        line.className = e.data.level === 'error' ? 'text-rose-400' : e.data.level === 'warn' ? 'text-amber-300' : 'text-slate-300';
+        line.textContent = `[${e.data.level.toUpperCase()}] ${e.data.msg}`;
+        $('consoleOutput').appendChild(line);
+        if (e.data.level === 'error') $('btnAutoFix').classList.remove('hidden');
+      }
+    });
+
+    // Heartbeat de rutinas autónomas
+    setInterval(() => {
+      if (isBusy || !state.schedules?.length) return;
+      const now = Date.now();
+      for (const s of state.schedules) {
+        if (now - (s.lastRun || 0) >= s.interval * 60 * 1000) {
+          s.lastRun = now;
+          state.activeDotId = s.dotId;
+          sendMessage(`[Rutina Autónoma] ${s.prompt}`);
+          break;
+        }
+      }
+    }, 30000);
+
+    // Registro seguro de Service Worker
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      fetch('./sw.js', { method: 'HEAD' })
+        .then(r => { if (r.ok) navigator.serviceWorker.register('./sw.js'); })
+        .catch(() => {});
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
