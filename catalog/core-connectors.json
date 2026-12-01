@@ -1,0 +1,646 @@
+{
+  "connectors": [
+    {
+      "id": "github-list-public-repos",
+      "name": "GitHub: Listar repositorios públicos",
+      "provider": "github",
+      "category": "desarrollo",
+      "summary": "Lista repositorios públicos recientes de un usuario de GitHub.",
+      "tags": [
+        "github",
+        "git",
+        "repos",
+        "codigo"
+      ],
+      "transport": "http",
+      "endpoint": "https://api.github.com/users/{username}/repos?sort=updated&per_page={limit}",
+      "method": "GET",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Usuario de GitHub (ej. miqueas80)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Cantidad máxima (1-30)",
+            "default": 10
+          }
+        },
+        "required": [
+          "username"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "github-create-issue",
+      "name": "GitHub: Crear Issue",
+      "provider": "github",
+      "category": "desarrollo",
+      "summary": "Crea un nuevo issue en un repositorio de GitHub (requiere credencial github).",
+      "tags": [
+        "github",
+        "issue",
+        "bug",
+        "ticket"
+      ],
+      "transport": "http",
+      "endpoint": "https://api.github.com/repos/{owner}/{repo}/issues",
+      "method": "POST",
+      "authRef": "github",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "description": "Propietario del repositorio"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Nombre del repositorio"
+          },
+          "title": {
+            "type": "string",
+            "description": "Título del issue"
+          },
+          "body": {
+            "type": "string",
+            "description": "Descripción en Markdown"
+          }
+        },
+        "required": [
+          "owner",
+          "repo",
+          "title"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "jina-reader-fetch",
+      "name": "Jina Reader: Leer página web en Markdown",
+      "provider": "jina",
+      "category": "investigacion",
+      "summary": "Extrae el contenido limpio en Markdown de cualquier URL pública vía r.jina.ai.",
+      "tags": [
+        "jina",
+        "web",
+        "reader",
+        "scraping",
+        "markdown",
+        "url"
+      ],
+      "transport": "http",
+      "endpoint": "https://r.jina.ai/{url}",
+      "method": "GET",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL completa https://... a leer"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "brave-web-search",
+      "name": "Brave Search: Búsqueda web en tiempo real",
+      "provider": "brave",
+      "category": "investigacion",
+      "summary": "Busca en la web con Brave Search API (requiere credencial brave header X-Subscription-Token).",
+      "tags": [
+        "brave",
+        "search",
+        "busqueda",
+        "web",
+        "noticias"
+      ],
+      "transport": "proxy",
+      "endpoint": "https://api.search.brave.com/res/v1/web/search?q={query}&count={count}",
+      "method": "GET",
+      "authRef": "brave",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Consulta de búsqueda"
+          },
+          "count": {
+            "type": "number",
+            "description": "Cantidad de resultados (1-10)",
+            "default": 5
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "wikipedia-summary",
+      "name": "Wikipedia: Resumen rápido",
+      "provider": "wikipedia",
+      "category": "investigacion",
+      "summary": "Obtiene el resumen enciclopédico de un tema en español desde Wikipedia.",
+      "tags": [
+        "wikipedia",
+        "investigacion",
+        "resumen",
+        "enciclopedia"
+      ],
+      "transport": "http",
+      "endpoint": "https://es.wikipedia.org/api/rest_v1/page/summary/{topic}",
+      "method": "GET",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Título o tema a consultar"
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "open-meteo-weather",
+      "name": "Open-Meteo: Clima actual",
+      "provider": "open-meteo",
+      "category": "utilidades",
+      "summary": "Consulta temperatura y viento actual por latitud y longitud sin API key.",
+      "tags": [
+        "clima",
+        "tiempo",
+        "weather",
+        "meteo"
+      ],
+      "transport": "http",
+      "endpoint": "https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&current_weather=true",
+      "method": "GET",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "description": "Latitud decimal (ej. -34.6037)"
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Longitud decimal (ej. -58.3816)"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "coingecko-crypto-price",
+      "name": "CoinGecko: Precio de criptomonedas",
+      "provider": "coingecko",
+      "category": "finanzas",
+      "summary": "Consulta cotizaciones en tiempo real de criptomonedas en USD/ARS/EUR sin API key.",
+      "tags": [
+        "coingecko",
+        "crypto",
+        "bitcoin",
+        "ethereum",
+        "precio",
+        "finanzas"
+      ],
+      "transport": "http",
+      "endpoint": "https://api.coingecko.com/api/v3/simple/price?ids={ids}&vs_currencies={currency}&include_24hr_change=true",
+      "method": "GET",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "string",
+            "description": "IDs separados por coma (ej. bitcoin,ethereum,solana)"
+          },
+          "currency": {
+            "type": "string",
+            "description": "Moneda destino (ej. usd, eur, ars)",
+            "default": "usd"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "notion-search-pages",
+      "name": "Notion: Buscar páginas y bases de datos",
+      "provider": "notion",
+      "category": "productividad",
+      "summary": "Busca páginas en tu workspace de Notion (requiere credencial notion).",
+      "tags": [
+        "notion",
+        "docs",
+        "notas",
+        "productividad"
+      ],
+      "transport": "proxy",
+      "endpoint": "https://api.notion.com/v1/search",
+      "method": "POST",
+      "headers": {
+        "Notion-Version": "2022-06-28"
+      },
+      "authRef": "notion",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Texto a buscar en Notion"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "notion-create-page",
+      "name": "Notion: Crear página",
+      "provider": "notion",
+      "category": "productividad",
+      "summary": "Crea una nueva página en Notion bajo un parent_id (acción consecuente).",
+      "tags": [
+        "notion",
+        "crear",
+        "pagina",
+        "productividad"
+      ],
+      "transport": "proxy",
+      "endpoint": "https://api.notion.com/v1/pages",
+      "method": "POST",
+      "headers": {
+        "Notion-Version": "2022-06-28"
+      },
+      "authRef": "notion",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parent": {
+            "type": "object",
+            "description": "Objeto parent { page_id o database_id }"
+          },
+          "properties": {
+            "type": "object",
+            "description": "Propiedades de título de la página"
+          }
+        },
+        "required": [
+          "parent",
+          "properties"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "slack-post-message",
+      "name": "Slack: Enviar mensaje a canal",
+      "provider": "slack",
+      "category": "comunicacion",
+      "summary": "Publica un mensaje en un canal de Slack (requiere credencial slack).",
+      "tags": [
+        "slack",
+        "mensaje",
+        "chat",
+        "equipo",
+        "comunicacion"
+      ],
+      "transport": "proxy",
+      "endpoint": "https://slack.com/api/chat.postMessage",
+      "method": "POST",
+      "authRef": "slack",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "ID o nombre del canal (ej. #general)"
+          },
+          "text": {
+            "type": "string",
+            "description": "Texto del mensaje"
+          }
+        },
+        "required": [
+          "channel",
+          "text"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "discord-webhook-send",
+      "name": "Discord: Enviar mensaje por Webhook",
+      "provider": "discord",
+      "category": "comunicacion",
+      "summary": "Publica un mensaje en un servidor de Discord usando su Webhook HTTPS.",
+      "tags": [
+        "discord",
+        "webhook",
+        "mensaje",
+        "comunicacion"
+      ],
+      "transport": "http",
+      "endpoint": "{webhook_url}",
+      "method": "POST",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "webhook_url": {
+            "type": "string",
+            "description": "URL HTTPS del webhook de Discord"
+          },
+          "content": {
+            "type": "string",
+            "description": "Contenido del mensaje"
+          }
+        },
+        "required": [
+          "webhook_url",
+          "content"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "trello-create-card",
+      "name": "Trello: Crear tarjeta en lista",
+      "provider": "trello",
+      "category": "productividad",
+      "summary": "Crea una tarjeta nueva en un tablero/lista de Trello (requiere credencial trello).",
+      "tags": [
+        "trello",
+        "kanban",
+        "tarjeta",
+        "tareas",
+        "productividad"
+      ],
+      "transport": "http",
+      "endpoint": "https://api.trello.com/1/cards?idList={idList}&name={name}&desc={desc}",
+      "method": "POST",
+      "authRef": "trello",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "idList": {
+            "type": "string",
+            "description": "ID de la lista destino en Trello"
+          },
+          "name": {
+            "type": "string",
+            "description": "Título de la tarjeta"
+          },
+          "desc": {
+            "type": "string",
+            "description": "Descripción opcional",
+            "default": ""
+          }
+        },
+        "required": [
+          "idList",
+          "name"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "unsplash-search-photos",
+      "name": "Unsplash: Buscar fotografías libres",
+      "provider": "unsplash",
+      "category": "medios",
+      "summary": "Busca fotografías de alta calidad en Unsplash (requiere credencial unsplash).",
+      "tags": [
+        "unsplash",
+        "imagenes",
+        "fotos",
+        "diseno",
+        "medios"
+      ],
+      "transport": "http",
+      "endpoint": "https://api.unsplash.com/search/photos?query={query}&per_page={per_page}",
+      "method": "GET",
+      "authRef": "unsplash",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Palabra clave de búsqueda"
+          },
+          "per_page": {
+            "type": "number",
+            "description": "Cantidad (1-15)",
+            "default": 5
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "consequentialHint": false
+    },
+    {
+      "id": "webhook-make-trigger",
+      "name": "Make.com: Disparar escenario Webhook",
+      "provider": "make",
+      "category": "automatizacion",
+      "summary": "Dispara un escenario de Make.com enviando datos JSON al webhook.",
+      "tags": [
+        "make",
+        "integromat",
+        "webhook",
+        "automatizacion"
+      ],
+      "transport": "proxy",
+      "endpoint": "{url}",
+      "method": "POST",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL HTTPS del webhook de Make.com"
+          },
+          "data": {
+            "type": "object",
+            "description": "Objeto JSON para el escenario"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "webhook-n8n-trigger",
+      "name": "n8n: Disparar workflow Webhook",
+      "provider": "n8n",
+      "category": "automatizacion",
+      "summary": "Ejecuta un flujo de trabajo en n8n mediante Webhook POST.",
+      "tags": [
+        "n8n",
+        "webhook",
+        "workflow",
+        "automatizacion"
+      ],
+      "transport": "proxy",
+      "endpoint": "{url}",
+      "method": "POST",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL HTTPS del webhook de n8n"
+          },
+          "payload": {
+            "type": "object",
+            "description": "Datos JSON del workflow"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "webhook-zapier-trigger",
+      "name": "Zapier: Disparar Zap Catch Hook",
+      "provider": "zapier",
+      "category": "automatizacion",
+      "summary": "Envía un evento JSON a un Catch Hook de Zapier.",
+      "tags": [
+        "zapier",
+        "zap",
+        "webhook",
+        "automatizacion"
+      ],
+      "transport": "proxy",
+      "endpoint": "{url}",
+      "method": "POST",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL HTTPS hooks.zapier.com/..."
+          },
+          "event": {
+            "type": "object",
+            "description": "Datos del evento"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "webhook-post-event",
+      "name": "Webhook Genérico: Enviar evento JSON",
+      "provider": "webhook",
+      "category": "automatizacion",
+      "summary": "Envía un payload JSON a cualquier webhook HTTPS remoto.",
+      "tags": [
+        "webhook",
+        "http",
+        "evento",
+        "automatizacion"
+      ],
+      "transport": "proxy",
+      "endpoint": "{url}",
+      "method": "POST",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL HTTPS del webhook destino"
+          },
+          "event": {
+            "type": "string",
+            "description": "Nombre del evento"
+          },
+          "payload": {
+            "type": "object",
+            "description": "Datos JSON a enviar"
+          }
+        },
+        "required": [
+          "url",
+          "event"
+        ]
+      },
+      "consequentialHint": true
+    },
+    {
+      "id": "mcp_remote_gateway_bridge",
+      "name": "MCP Remote Gateway Bridge (JSON-RPC 2.0)",
+      "provider": "mcp",
+      "category": "mcp",
+      "summary": "Puente universal Streamable HTTP para invocar herramientas en servidores MCP remotos.",
+      "tags": [
+        "mcp",
+        "gateway",
+        "bridge",
+        "jsonrpc",
+        "streamable",
+        "tools"
+      ],
+      "transport": "mcp-streamable",
+      "endpoint": "{endpoint}",
+      "mcpToolName": "tools/call",
+      "method": "POST",
+      "authRef": "mcp_gateway",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "URL HTTPS del servidor MCP Streamable HTTP"
+          },
+          "tool": {
+            "type": "string",
+            "description": "Nombre de la herramienta MCP remota"
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Argumentos JSON para la herramienta",
+            "default": {}
+          }
+        },
+        "required": [
+          "endpoint",
+          "tool"
+        ]
+      },
+      "consequentialHint": true
+    }
+  ]
+}

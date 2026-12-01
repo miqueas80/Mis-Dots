@@ -10,6 +10,7 @@
 import {
   STORES,
   ensureStarterCatalog,
+  hydrateNativeCatalog,
   getVaultCounts,
   getRecord,
   putRecord,
@@ -26,6 +27,7 @@ let activeTab = 'explore';
 let activeFilter = 'all';
 let modalEl = null;
 let confirmEl = null;
+let hydrationInProgress = false;
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -42,11 +44,40 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+function scheduleIdle(fn) {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => fn(), { timeout: 2500 });
+  } else {
+    setTimeout(fn, 600);
+  }
+}
+
+async function runBackgroundCatalogHydration({ force = false, onProgress = null } = {}) {
+  if (hydrationInProgress) return null;
+  hydrationInProgress = true;
+  try {
+    const res = await hydrateNativeCatalog({ force, chunkSize: 150, onProgress });
+    if (res?.hydrated) {
+      await vaultSearch.rebuildFromDB();
+      cachedCounts = res.counts || await getVaultCounts();
+      if (modalEl && modalEl.open) renderVaultModal();
+    }
+    return res;
+  } catch {
+    return null;
+  } finally {
+    hydrationInProgress = false;
+  }
+}
+
 export async function initVaultSystem() {
+  // Arranque inmediato con lo que ya existe en IndexedDB (o starter mínimo) sin bloquear la UI
   await ensureStarterCatalog();
   await vaultSearch.rebuildFromDB();
   cachedCounts = await getVaultCounts();
   ensureModalsMounted();
+  // Auto-hidratación del catálogo nativo (5.200+ ítems) en segundo plano sin frenar el primer render
+  scheduleIdle(() => { runBackgroundCatalogHydration({ force: false }); });
   return cachedCounts;
 }
 
@@ -350,6 +381,29 @@ function renderImportTab(container) {
   container.appendChild(fileInput);
   container.appendChild(textarea);
   container.appendChild(el('div', { className: 'flex flex-wrap items-center gap-2' }, [
+    el('button', {
+      type: 'button',
+      className: 'px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 font-semibold',
+      text: '🔄 Actualizar catálogo nativo',
+      onClick: async () => {
+        statusEl.textContent = 'Sincronizando catálogo nativo desde ./catalog/manifest.json…';
+        const res = await runBackgroundCatalogHydration({
+          force: true,
+          onProgress: p => {
+            if (p.stage === 'fetching') {
+              statusEl.textContent = `Descargando paquete ${p.packIndex}/${p.packCount}…`;
+            } else {
+              statusEl.textContent = `Paquete ${p.packIndex}/${p.packCount}: ${p.processed} / ${p.total} ítems…`;
+            }
+          }
+        });
+        if (res?.hydrated) {
+          statusEl.textContent = `✅ Catálogo nativo v${res.version} sincronizado: ${res.counts.connectors} conectores y ${res.counts.skills} skills.`;
+        } else {
+          statusEl.textContent = 'ℹ️ No se pudo sincronizar (verificá conexión o recargá la página).';
+        }
+      }
+    }),
     el('button', {
       type: 'button',
       className: 'px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium',

@@ -462,6 +462,8 @@ export const STARTER_CATALOG = {
   ]
 };
 
+export const CATALOG_VERSION_KEY = 'mis_dots_catalog_version';
+
 export async function ensureStarterCatalog() {
   const counts = await getVaultCounts();
   if (counts.connectors === 0 && counts.skills === 0) {
@@ -469,4 +471,75 @@ export async function ensureStarterCatalog() {
     return true;
   }
   return false;
+}
+
+/**
+ * Auto-hidratación en segundo plano del catálogo estático nativo (./catalog/manifest.json).
+ * Compara manifest.version contra localStorage('mis_dots_catalog_version') o si la bóveda está incompleta.
+ * Importa cada pack por bloques de 150 ítems sin bloquear el hilo principal.
+ */
+export async function hydrateNativeCatalog({
+  force = false,
+  manifestUrl = './catalog/manifest.json',
+  chunkSize = 150,
+  onProgress = null,
+  fetchImpl = (...a) => fetch(...a)
+} = {}) {
+  const res = await fetchImpl(manifestUrl, force ? { cache: 'no-cache' } : {});
+  if (!res.ok) {
+    throw new Error(`No se pudo cargar ${manifestUrl} (HTTP ${res.status})`);
+  }
+  const manifest = await res.json();
+  const targetVersion = String(manifest.version || '1.0.0');
+  const packs = Array.isArray(manifest.packs) ? manifest.packs : [];
+
+  let savedVersion = '';
+  try { savedVersion = localStorage.getItem(CATALOG_VERSION_KEY) || ''; } catch {}
+  const counts = await getVaultCounts();
+  const needsHydration = force || savedVersion !== targetVersion || (counts.connectors < 10 && counts.skills < 10);
+
+  if (!needsHydration || !packs.length) {
+    return { hydrated: false, version: savedVersion || targetVersion, counts };
+  }
+
+  let totalConnectors = 0;
+  let totalSkills = 0;
+  let totalCredentials = 0;
+
+  for (let i = 0; i < packs.length; i++) {
+    const packUrl = packs[i];
+    if (onProgress) onProgress({ stage: 'fetching', packIndex: i + 1, packCount: packs.length, packUrl });
+    const pRes = await fetchImpl(packUrl, force ? { cache: 'no-cache' } : {});
+    if (!pRes.ok) continue;
+    const packJson = await pRes.json();
+    const batchRes = await importCatalogBatch(packJson, {
+      chunkSize,
+      onProgress: prog => {
+        if (onProgress) {
+          onProgress({
+            stage: 'importing',
+            packIndex: i + 1,
+            packCount: packs.length,
+            packUrl,
+            processed: prog.processed,
+            total: prog.total
+          });
+        }
+      }
+    });
+    totalConnectors += batchRes.importedConnectors;
+    totalSkills += batchRes.importedSkills;
+    totalCredentials += batchRes.importedCredentials;
+  }
+
+  try { localStorage.setItem(CATALOG_VERSION_KEY, targetVersion); } catch {}
+  const finalCounts = await getVaultCounts();
+  return {
+    hydrated: true,
+    version: targetVersion,
+    importedConnectors: totalConnectors,
+    importedSkills: totalSkills,
+    importedCredentials: totalCredentials,
+    counts: finalCounts
+  };
 }

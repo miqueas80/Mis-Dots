@@ -235,13 +235,16 @@ export async function executeConnector(
   if (connector.transport === 'mcp-streamable') {
     method = 'POST';
     headers['Content-Type'] = 'application/json';
+    const isBridge = connector.id === 'mcp_remote_gateway_bridge' && cleanArgs.tool;
+    const toolName = isBridge ? String(cleanArgs.tool) : (connector.mcpToolName || connector.name);
+    const toolArgs = isBridge ? (cleanArgs.arguments || {}) : cleanArgs;
     bodyStr = JSON.stringify({
       jsonrpc: '2.0',
       id: `misdots-${Date.now()}`,
       method: 'tools/call',
       params: {
-        name: connector.mcpToolName || connector.name,
-        arguments: cleanArgs
+        name: toolName,
+        arguments: toolArgs
       }
     });
   } else if (!['GET', 'HEAD'].includes(method)) {

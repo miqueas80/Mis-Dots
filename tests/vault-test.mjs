@@ -9,6 +9,9 @@
  */
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { VaultSearchIndex } from '../js/vault-search.js';
 import { executeConnector, sanitizeSecretOutput } from '../js/vault-executor.js';
 import {
@@ -199,6 +202,43 @@ import {
   assert.ok(result.content.includes('éxito'));
   assert.equal(parseMetaToolCalls('[[SEARCH_VAULT: {"query":"clima"}]]').length, 1);
   console.log('✅ Test 5 OK: Failover 429/403 + bucle agéntico de 2 pasos verificados');
+}
+
+// 6. Catálogo estático nativo real (./catalog/manifest.json + 3 packs = 5.222 ítems)
+{
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/manifest.json'), 'utf8'));
+  assert.equal(manifest.version, '1.0.0');
+  assert.equal(manifest.packs.length, 3);
+
+  const allLight = [];
+  for (const relPack of manifest.packs) {
+    assert.ok(relPack.startsWith('./catalog/'), `Ruta debe ser relativa para GitHub Pages: ${relPack}`);
+    const fullPath = path.join(repoRoot, relPack.replace(/^\.\//, ''));
+    const pack = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+    for (const c of pack.connectors || []) {
+      allLight.push({ id: c.id, type: 'connector', name: c.name, provider: c.provider, category: c.category, tags: c.tags || [], summary: c.summary || '', transport: c.transport, consequentialHint: Boolean(c.consequentialHint) });
+    }
+    for (const s of pack.skills || []) {
+      allLight.push({ id: s.id, type: 'skill', name: s.title, category: s.category || 'workflow', tags: [...(s.tags || []), ...(s.triggers || [])], summary: s.description || '' });
+    }
+  }
+
+  assert.ok(allLight.length >= 5200, `Esperados >= 5200 ítems, encontrados ${allLight.length}`);
+  const realIdx = new VaultSearchIndex();
+  realIdx.buildFromLightRecords(allLight);
+
+  const t0 = performance.now();
+  const mcpHits = realIdx.searchLight({ query: 'mcp gateway bridge', type: 'connector', limit: 5 });
+  const cryptoHits = realIdx.searchLight({ query: 'coingecko bitcoin', type: 'connector', limit: 5 });
+  const jinaHits = realIdx.searchLight({ query: 'jina reader markdown', type: 'connector', limit: 5 });
+  const avgMs = (performance.now() - t0) / 3;
+
+  assert.equal(mcpHits[0].id, 'mcp_remote_gateway_bridge');
+  assert.equal(cryptoHits[0].id, 'coingecko-crypto-price');
+  assert.equal(jinaHits[0].id, 'jina-reader-fetch');
+  assert.ok(avgMs <= 15, `Promedio de búsqueda sobre ${allLight.length} ítems debe ser <= 15 ms (fue ${avgMs.toFixed(2)} ms)`);
+  console.log(`✅ Test 6 OK: Catálogo nativo real (${allLight.length} ítems) verificado — latencia promedio ${avgMs.toFixed(2)} ms`);
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');
