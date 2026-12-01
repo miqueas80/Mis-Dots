@@ -14,7 +14,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VaultSearchIndex } from '../js/vault-search.js';
 import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF } from '../js/config.js';
-import { executeConnector, sanitizeSecretOutput } from '../js/vault-executor.js';
+import { executeConnector, readCCRTool, sanitizeSecretOutput } from '../js/vault-executor.js';
+import { toTOON, compressReversible, retrieveCCR, crawlGraph, assembleTurn } from '../js/spider-context-engine.js';
+import { TokenBudgetTracker } from '../js/token-budget-tracker.js';
 import {
   VAULT_META_TOOLS,
   buildVaultMetaPrompt,
@@ -409,6 +411,101 @@ import {
   assert.equal(res401.authRef, GOOGLE_OAUTH_AUTH_REF);
   assert.equal(res401.authFlow, 'google-oauth');
   console.log('✅ Test 9 OK: Google OAuth (4 conectores, Bearer, expires_at y HTTP 401 -> auth_required) verificados');
+}
+
+// 10. SPIDER-CORE: toTOON, CCR reversible + read_ccr y crawlGraph 1-hop dentro de charBudget
+{
+  const rows = [
+    { id: 'c1', name: 'Física I', state: 'ACTIVE' },
+    { id: 'c2', name: 'Álgebra', state: 'ACTIVE' },
+    { id: 'c3', name: 'Química', state: 'ACTIVE' }
+  ];
+  const toon = toTOON('courses', rows);
+  assert.ok(toon.startsWith('courses[3]{id,name,state}:'));
+  assert.ok(toon.length < JSON.stringify(rows).length, 'TOON debe ser más compacto que JSON');
+
+  const bigPayload = 'Bloque de contenido extenso. '.repeat(90); // ~2610 chars
+  const ccr = await compressReversible(bigPayload, { threshold: 1000, previewChars: 350, label: 'test_doc' });
+  assert.equal(ccr.compressed, true);
+  assert.ok(ccr.ccrId && ccr.text.includes(`[CCR:${ccr.ccrId}`));
+  assert.ok(ccr.savedChars > 1000);
+
+  const restored = await readCCRTool(ccr.ccrId, 0, 500);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.chunk, bigPayload.slice(0, 500));
+  assert.equal(restored.hasMore, true);
+
+  const viaExec = await executeConnector({ connector_id: 'read_ccr', args: { ccrId: ccr.ccrId, offset: 500, length: 400 } });
+  assert.equal(viaExec.ok, true);
+  assert.equal(viaExec.chunk, bigPayload.slice(500, 900));
+
+  const graphNodes = [
+    { id: 'skill-notion', type: 'skill', title: 'Brief a Notion', tags: ['notion', 'brief'], summary: 'Guarda resumen en Notion.', links: ['notion_search_pages', 'notion_create_page'] },
+    { id: 'notion_search_pages', type: 'connector', title: 'Notion Buscar', tags: ['notion'], summary: 'Busca páginas en Notion.', links: [] },
+    { id: 'notion_create_page', type: 'connector', title: 'Notion Crear', tags: ['notion'], summary: 'Crea página plana en Notion.', links: [] },
+    { id: 'unrelated-1', type: 'connector', title: 'Clima', tags: ['meteo'], summary: 'Clima actual.', links: [] }
+  ];
+  const crawled = crawlGraph('brief notion', graphNodes, { maxSeeds: 1, maxHops: 1, charBudget: 320 });
+  assert.ok(crawled.usedChars <= 320, `crawlGraph debe respetar charBudget (${crawled.usedChars} <= 320)`);
+  assert.ok(crawled.nodes.some(n => n.id === 'skill-notion'));
+  assert.ok(crawled.nodes.some(n => n.id === 'notion_search_pages' || n.id === 'notion_create_page'), 'Debe expandir 1-hop vía links');
+  console.log('✅ Test 10 OK: toTOON, CCR + read_ccr y crawlGraph 1-hop dentro de charBudget verificados');
+}
+
+// 11. TokenBudgetTracker: usage real/estimado, estados ok/warn/critical y ultraSaveMode (<10%)
+{
+  const memStore = new Map();
+  const mockStorage = {
+    getItem: k => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, String(v))
+  };
+  const tracker = new TokenBudgetTracker(mockStorage);
+  tracker.setBudgetLimit('gemini', 10000);
+  tracker.setActiveProvider('gemini', 'gemini-2.5-flash');
+
+  let snap = tracker.recordTurn({ provider: 'gemini', model: 'gemini-2.5-flash', usage: { total_tokens: 2000 }, tokensSavedBySpider: 450 });
+  assert.equal(snap.tokensRemaining, 8000);
+  assert.equal(snap.stateLevel, 'ok');
+  assert.equal(snap.ultraSaveMode, false);
+  assert.equal(snap.tokensSavedBySpider, 450);
+
+  snap = tracker.recordTurn({ provider: 'gemini', model: 'gemini-2.5-flash', usage: { total_tokens: 5000 } });
+  assert.equal(snap.stateLevel, 'warn'); // 30% libre
+
+  snap = tracker.recordTurn({ provider: 'gemini', model: 'gemini-2.5-flash', usage: { total_tokens: 2200 } });
+  assert.equal(snap.tokensRemaining, 800); // 8% libre -> critical + ultraSaveMode
+  assert.equal(snap.stateLevel, 'critical');
+  assert.equal(snap.ultraSaveMode, true);
+  assert.equal(snap.suggestFailover, true);
+
+  // Cambio de proveedor en failover actualiza al instante
+  const swSnap = tracker.setActiveProvider('openrouter', 'meta-llama/llama-3.3-70b-instruct:free');
+  assert.equal(swSnap.activeProvider, 'openrouter');
+  assert.equal(swSnap.stateLevel, 'ok');
+  assert.equal(swSnap.ultraSaveMode, false);
+  console.log('✅ Test 11 OK: TokenBudgetTracker (estados ok/warn/critical, ultraSaveMode <10% y cambio failover) verificado');
+}
+
+// 12. CacheAligner + assembleTurn en ultraSaveMode
+{
+  const turn = assembleTurn({
+    staticSystemPrefix: 'Sos Dot, asistente ejecutivo.',
+    userQuery: 'Resumí los cursos',
+    recentTurns: [
+      { role: 'user', content: 't1' },
+      { role: 'assistant', content: 'r1' },
+      { role: 'user', content: 't2' },
+      { role: 'assistant', content: 'r2' },
+      { role: 'user', content: 't3' },
+      { role: 'assistant', content: 'r3' }
+    ],
+    ultraSaveMode: true
+  });
+  assert.ok(turn.system.startsWith('Sos Dot, asistente ejecutivo.'), 'El prefijo estático debe mantenerse inmutable arriba');
+  assert.equal(turn.max_tokens, 512);
+  assert.equal(turn.temperature, 0.1);
+  assert.ok(turn.messages.length <= 4, 'ultraSaveMode debe recortar turnos de historial');
+  console.log('✅ Test 12 OK: CacheAligner inmutable y assembleTurn ultraSaveMode verificados');
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');

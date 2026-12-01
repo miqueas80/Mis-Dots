@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./css/spider-ui.css">
 <script>
   tailwind.config = {
     darkMode: 'class',
@@ -241,6 +242,7 @@
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 flex-none relative">
+        <div id="spiderBudgetMount"></div>
         <button id="btnVoiceCall" onclick="openVoiceCallModal()" title="Iniciar llamada de voz en tiempo real con el Dot activo" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
           <span class="hidden sm:inline">Llamar</span>
@@ -1507,9 +1509,9 @@
     const docs = (state.knowledgeDocs[dot.id] || []).map(d => `### Documento: ${d.name}\n${d.content.slice(0, 6000)}`).join('\n\n');
     const team = state.dots.filter(d => d.id !== dot.id).map(d => `- @${d.name} (${d.role}): ${d.system.slice(0, 140)}`).join('\n');
 
+    // Prefijo de sistema inmutable (CacheAligner: sin timestamps volátiles arriba para maximizar prompt caching)
     return `${dot.system}
 
-Fecha y hora actual: ${new Date().toLocaleString('es-AR')}.
 Tu identidad actual: @${dot.name} (${dot.role}).
 Compañeros disponibles en tu equipo de Dots:
 ${team || '- (ningún otro Dot creado todavía)'}
@@ -1989,9 +1991,29 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     creds.model = model;
     triedModels.add(model);
 
-    const sysPrompt = buildDotSystemPrompt(dot);
-    const temp = Number(dot.temp ?? 0.7);
+    const spiderBridge = window.MisDotsVault?.spider;
+    if (spiderBridge) spiderBridge.setActiveProvider(prov, model);
+    const budgetSnap = spiderBridge ? spiderBridge.getBudget(prov) : null;
+    const ultraSaveMode = Boolean(budgetSnap?.ultraSaveMode);
+
+    const baseSysPrompt = buildDotSystemPrompt(dot);
+    const assembled = spiderBridge
+      ? spiderBridge.assembleTurn({
+          staticSystemPrefix: baseSysPrompt,
+          userQuery: '',
+          recentTurns: messages,
+          providerTier: creds.effort === 'heavy' ? 'heavy' : 'fast',
+          ultraSaveMode
+        })
+      : { system: baseSysPrompt, messages, max_tokens: 2048, temperature: Number(dot.temp ?? 0.1), metrics: { estimatedTokensSaved: 0 } };
+
+    const sysPrompt = assembled.system;
+    const effectiveMessages = assembled.messages.length ? assembled.messages : messages;
+    const temp = Number(assembled.temperature ?? 0.1);
+    const maxTokensOut = Number(assembled.max_tokens ?? 2048);
     const useStream = opts.noStream ? false : true;
+    const inputCharsTotal = sysPrompt.length + effectiveMessages.reduce((acc, m) => acc + String(m.content || '').length, 0);
+    let capturedUsage = null;
 
     let url, headers, body;
     if (prov === 'gemini') {
@@ -1999,9 +2021,9 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       url = `${base}/models/${encodeURIComponent(model)}:${action}`;
       headers = { 'Content-Type': 'application/json', 'x-goog-api-key': creds.key };
       body = {
-        contents: messages.map(formatMessageForGemini),
+        contents: effectiveMessages.map(formatMessageForGemini),
         systemInstruction: { parts: [{ text: sysPrompt }] },
-        generationConfig: { temperature: temp }
+        generationConfig: { temperature: temp, maxOutputTokens: maxTokensOut }
       };
       if (state.cfg.webSearch && !opts.disableWebSearch) {
         body.tools = [{ google_search: {} }];
@@ -2016,11 +2038,11 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       };
       body = {
         model,
-        max_tokens: 4096,
+        max_tokens: maxTokensOut,
         temperature: temp,
         system: sysPrompt,
         stream: useStream,
-        messages: messages.map(m => ({ role: m.role, content: m.content }))
+        messages: effectiveMessages.map(m => ({ role: m.role, content: m.content }))
       };
     } else {
       url = buildOpenAiUrl(base, 'chat/completions', prov);
@@ -2031,9 +2053,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       }
       body = {
         model,
+        max_tokens: maxTokensOut,
         temperature: temp,
         stream: useStream,
-        messages: [{ role: 'system', content: sysPrompt }, ...messages.map(formatMessageForOpenAI)]
+        messages: [{ role: 'system', content: sysPrompt }, ...effectiveMessages.map(formatMessageForOpenAI)]
       };
     }
 
@@ -2097,12 +2120,25 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     if (!useStream || contentType.includes('application/json') || !res.body) {
       const json = await res.json();
       if (prov === 'gemini') {
+        if (json.usageMetadata) capturedUsage = json.usageMetadata;
         const parts = json.candidates?.[0]?.content?.parts || [];
         reply.content += parts.map(p => p.text || '').join('');
       } else if (prov === 'anthropic') {
+        if (json.usage) capturedUsage = json.usage;
         reply.content += (json.content || []).map(c => c.text || '').join('');
       } else {
+        if (json.usage) capturedUsage = json.usage;
         reply.content += json.choices?.[0]?.message?.content || '';
+      }
+      if (spiderBridge) {
+        spiderBridge.recordTurn({
+          provider: prov,
+          model,
+          usage: capturedUsage,
+          inputChars: inputCharsTotal,
+          outputChars: reply.content.length,
+          tokensSavedBySpider: assembled.metrics?.estimatedTokensSaved || 0
+        });
       }
       onProgress();
       return;
@@ -2127,18 +2163,32 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 
         if (prov === 'gemini') {
           if (ev.error) throw new Error(ev.error.message || 'Error Gemini');
+          if (ev.usageMetadata) capturedUsage = ev.usageMetadata;
           const parts = ev.candidates?.[0]?.content?.parts || [];
           parts.forEach(p => { if (p.text && !p.thought) reply.content += p.text; });
         } else if (prov === 'anthropic') {
+          if (ev.usage) capturedUsage = ev.usage;
           if (ev.type === 'content_block_delta' && ev.delta?.text) reply.content += ev.delta.text;
           else if (ev.type === 'error') throw new Error(ev.error?.message || 'Error Anthropic');
         } else {
+          if (ev.usage) capturedUsage = ev.usage;
           const delta = ev.choices?.[0]?.delta;
           if (delta?.content) reply.content += delta.content;
           if (ev.error) throw new Error(ev.error.message || 'Error proveedor');
         }
         onProgress();
       }
+    }
+
+    if (spiderBridge && reply.content.trim()) {
+      spiderBridge.recordTurn({
+        provider: prov,
+        model,
+        usage: capturedUsage,
+        inputChars: inputCharsTotal,
+        outputChars: reply.content.length,
+        tokensSavedBySpider: assembled.metrics?.estimatedTokensSaved || 0
+      });
     }
 
     if (!reply.content.trim() && !opts.noStream) {

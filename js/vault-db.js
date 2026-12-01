@@ -5,12 +5,14 @@
  */
 
 const DB_NAME = 'mis_dots_vault_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const CCR_MAX_ENTRIES = 50;
 
 export const STORES = Object.freeze({
   CONNECTORS: 'connectors_vault',
   SKILLS: 'skills_vault',
-  CREDENTIALS: 'credentials_vault'
+  CREDENTIALS: 'credentials_vault',
+  CCR_CACHE: 'ccr_cache'
 });
 
 let dbPromise = null;
@@ -32,6 +34,10 @@ export function openVaultDB() {
       }
       if (!db.objectStoreNames.contains(STORES.CREDENTIALS)) {
         db.createObjectStore(STORES.CREDENTIALS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.CCR_CACHE)) {
+        const ccr = db.createObjectStore(STORES.CCR_CACHE, { keyPath: 'id' });
+        ccr.createIndex('lastAccess', 'lastAccess', { unique: false });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -172,6 +178,60 @@ export async function listAllCredentials() {
 }
 
 /**
+ * Almacenamiento LRU en IndexedDB para Compresión Reversible (ccr_cache, tope 50 entradas).
+ */
+export async function putCCRRecord(record) {
+  const db = await openVaultDB();
+  const entry = {
+    id: String(record.id),
+    label: String(record.label || ''),
+    text: String(record.text || ''),
+    length: Number(record.length || String(record.text || '').length),
+    createdAt: Number(record.createdAt || Date.now()),
+    lastAccess: Date.now()
+  };
+  const tx = db.transaction(STORES.CCR_CACHE, 'readwrite');
+  const store = tx.objectStore(STORES.CCR_CACHE);
+  store.put(entry);
+  await txDone(tx);
+
+  // Limpieza LRU automática si supera CCR_MAX_ENTRIES (50)
+  const countTx = db.transaction(STORES.CCR_CACHE, 'readwrite');
+  const cStore = countTx.objectStore(STORES.CCR_CACHE);
+  const total = await txRequest(cStore.count());
+  if (total > CCR_MAX_ENTRIES) {
+    let toRemove = total - CCR_MAX_ENTRIES;
+    const idx = cStore.index('lastAccess');
+    await new Promise((resolve, reject) => {
+      const curReq = idx.openCursor();
+      curReq.onsuccess = e => {
+        const cur = e.target.result;
+        if (!cur || toRemove <= 0) return resolve();
+        cur.delete();
+        toRemove -= 1;
+        cur.continue();
+      };
+      curReq.onerror = () => reject(curReq.error);
+    });
+  }
+  await txDone(countTx);
+  return entry;
+}
+
+export async function getCCRRecord(id) {
+  const db = await openVaultDB();
+  const tx = db.transaction(STORES.CCR_CACHE, 'readwrite');
+  const store = tx.objectStore(STORES.CCR_CACHE);
+  const rec = await txRequest(store.get(id));
+  if (rec) {
+    rec.lastAccess = Date.now();
+    store.put(rec);
+  }
+  await txDone(tx);
+  return rec || null;
+}
+
+/**
  * Lee SOLO metadatos mínimos mediante cursor para construir el índice liviano en RAM
  * sin cargar `inputSchema`, `instructions`, ni `steps` completos en memoria.
  */
@@ -190,11 +250,13 @@ export async function scanLightMetadata() {
       connectors.push({
         id: v.id,
         type: 'connector',
+        title: v.name,
         name: v.name,
         provider: v.provider,
         category: v.category,
         tags: v.tags || [],
         summary: v.summary || '',
+        links: Array.isArray(v.links) ? v.links : [],
         transport: v.transport,
         authRef: v.authRef || '',
         authFlow: v.authFlow || '',
@@ -212,10 +274,12 @@ export async function scanLightMetadata() {
       skills.push({
         id: v.id,
         type: 'skill',
+        title: v.title,
         name: v.title,
         category: v.category || 'workflow',
         tags: [...(v.tags || []), ...(v.triggers || [])],
-        summary: v.description || ''
+        summary: v.description || '',
+        links: Array.isArray(v.requiredConnectors) ? v.requiredConnectors : []
       });
       cur.continue();
     };

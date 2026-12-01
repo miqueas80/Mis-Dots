@@ -6,8 +6,27 @@
  * - Soporta transportes: "http", "proxy" (Cloudflare Worker CORS) y "mcp-streamable" (JSON-RPC 2.0 / SSE)
  */
 
-import { STORES, getRecord } from './vault-db.js';
+import { STORES, getRecord, putCCRRecord, getCCRRecord } from './vault-db.js';
 import { GOOGLE_OAUTH_AUTH_REF } from './config.js';
+import {
+  registerCCRStorage,
+  trySerializeTabular,
+  compressReversible,
+  retrieveCCR,
+  estimateTokens
+} from './spider-context-engine.js';
+import { tokenBudgetTracker } from './token-budget-tracker.js';
+
+if (typeof indexedDB !== 'undefined') {
+  registerCCRStorage({ put: putCCRRecord, get: getCCRRecord });
+}
+
+/**
+ * Herramienta nativa read_ccr(ccrId, offset, length) para recuperar texto original comprimido.
+ */
+export async function readCCRTool(ccrId, offset = 0, length = 1200) {
+  return retrieveCCR(ccrId, offset, length);
+}
 
 const MAX_RESPONSE_CHARS = 12000;
 
@@ -138,6 +157,11 @@ export async function executeConnector(
   const id = String(connector_id || '').trim();
   if (!id) {
     return { ok: false, status: 'error', error: 'Falta connector_id' };
+  }
+
+  // Herramienta nativa integrada read_ccr(ccrId, offset, length)
+  if (id === 'read_ccr') {
+    return readCCRTool(args.ccrId || args.id, args.offset ?? 0, args.length ?? 1200);
   }
 
   const connector = await getConnector(id);
@@ -382,18 +406,29 @@ export async function executeConnector(
       data = ct.includes('application/json') ? await res.json() : await res.text();
     }
 
-    const serialized = typeof data === 'string' ? data : JSON.stringify(data);
-    const cleanOut = sanitizeSecretOutput(serialized, secrets);
-    const truncated = cleanOut.length > MAX_RESPONSE_CHARS
-      ? `${cleanOut.slice(0, MAX_RESPONSE_CHARS)}\n…[truncado para proteger memoria y tokens]`
-      : cleanOut;
+    // SPIDER-CORE: serialización tabular TOON + Compresión Reversible (CCR) en salidas extensas
+    const tabRes = trySerializeTabular(data, connector.id);
+    const cleanTabular = sanitizeSecretOutput(tabRes.text, secrets);
+    const ccrRes = await compressReversible(cleanTabular, {
+      threshold: 1000,
+      previewChars: 520,
+      label: connector.id
+    });
+    const totalSavedChars = (tabRes.savedChars || 0) + (ccrRes.savedChars || 0);
+    const tokensSaved = totalSavedChars > 0 ? estimateTokens(' '.repeat(totalSavedChars)) : 0;
+    if (tokensSaved > 0) {
+      tokenBudgetTracker.recordSpiderSavings(tokensSaved);
+    }
 
     return {
       ok: true,
       status: 'ok',
       connector_id: connector.id,
       transport: connector.transport,
-      data: truncated
+      toonApplied: tabRes.isToon,
+      ccrId: ccrRes.ccrId,
+      tokensSaved,
+      data: ccrRes.text
     };
   } catch (err) {
     return {

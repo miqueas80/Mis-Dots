@@ -22,6 +22,8 @@ import {
 import { vaultSearch } from './vault-search.js';
 import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool, formatMetaToolObservation } from './agent-loop.js';
 import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF, GOOGLE_OAUTH_SCOPES } from './config.js';
+import { assembleTurn } from './spider-context-engine.js';
+import { tokenBudgetTracker, formatCompactTokens } from './token-budget-tracker.js';
 
 let cachedCounts = { connectors: 0, skills: 0, credentials: 0 };
 let activeTab = 'explore';
@@ -143,6 +145,7 @@ export async function initVaultSystem() {
   await refreshGoogleConnState();
   cachedCounts = await getVaultCounts();
   ensureModalsMounted();
+  mountSpiderBudgetWidget();
   // Auto-hidratación del catálogo nativo (5.200+ ítems) en segundo plano sin frenar el primer render
   scheduleIdle(() => { runBackgroundCatalogHydration({ force: false }); });
   return cachedCounts;
@@ -733,6 +736,130 @@ async function renderCredentialsTab(container) {
   }
 }
 
+let spiderWidgetMounted = false;
+let spiderPopoverOpen = false;
+let spiderRefs = null;
+
+function updateSpiderBudgetWidget(snap) {
+  if (!spiderRefs) return;
+  const s = snap || tokenBudgetTracker.getSnapshot();
+  spiderRefs.pill.setAttribute('data-level', s.stateLevel);
+  spiderRefs.pillText.textContent = `${formatCompactTokens(s.tokensRemaining)} / ${formatCompactTokens(s.budgetLimit)}`;
+  spiderRefs.pillPct.textContent = `${Math.round(s.percentRemaining)}%`;
+  spiderRefs.progress.value = Math.max(0, Math.min(100, s.percentRemaining));
+
+  spiderRefs.providerVal.textContent = `${s.activeProvider}${s.activeModel ? ` · ${s.activeModel}` : ''}`;
+  spiderRefs.usedVal.textContent = `${formatCompactTokens(s.tokensUsed)} usados`;
+  spiderRefs.remVal.textContent = `${formatCompactTokens(s.tokensRemaining)} libres (${s.percentRemaining}%)`;
+  spiderRefs.savedBanner.textContent = `🕷️ SPIDER-CORE ahorró ~${formatCompactTokens(s.tokensSavedBySpider)} tokens (TOON + CCR + Grafo)`;
+  spiderRefs.ultraBadge.classList.toggle('is-hidden', !s.ultraSaveMode);
+  if (document.activeElement !== spiderRefs.limitInput) {
+    spiderRefs.limitInput.value = String(s.budgetLimit);
+  }
+}
+
+export function mountSpiderBudgetWidget() {
+  if (spiderWidgetMounted || typeof document === 'undefined') return;
+  const host = document.getElementById('spiderBudgetMount');
+  if (!host) return;
+  spiderWidgetMounted = true;
+  host.classList.add('spider-mount');
+  host.textContent = '';
+
+  const pillText = el('span', { text: '…' });
+  const pillPct = el('span', { className: 'spider-pct', text: '100%' });
+  const progress = el('progress', { className: 'spider-progress', max: '100', value: '100' });
+  const pill = el('button', {
+    type: 'button',
+    className: 'spider-pill',
+    'data-level': 'ok',
+    title: 'Presupuesto de tokens SPIDER-CORE (clic para desglose)',
+    onClick: e => {
+      e.stopPropagation();
+      spiderPopoverOpen = !spiderPopoverOpen;
+      popover.classList.toggle('is-hidden', !spiderPopoverOpen);
+      if (spiderPopoverOpen) updateSpiderBudgetWidget();
+    }
+  }, [
+    el('div', { className: 'spider-pill-row' }, [
+      el('span', { className: 'spider-dot' }),
+      pillText,
+      pillPct
+    ]),
+    progress
+  ]);
+
+  const ultraBadge = el('span', { className: 'spider-badge-ultra is-hidden', text: '⚡ Ultra-Ahorro' });
+  const providerVal = el('div', { className: 'spider-stat-label', text: 'gemini' });
+  const usedVal = el('div', { className: 'spider-stat-val', text: '0' });
+  const remVal = el('div', { className: 'spider-stat-val', text: '64k' });
+  const savedBanner = el('div', { className: 'spider-saved-banner', text: '🕷️ SPIDER-CORE activo' });
+  const limitInput = el('input', {
+    type: 'number',
+    min: '1000',
+    step: '2000',
+    className: 'spider-input',
+    'aria-label': 'Límite de tokens del proveedor actual'
+  });
+
+  const popover = el('div', {
+    className: 'spider-popover is-hidden',
+    onClick: e => e.stopPropagation()
+  }, [
+    el('div', { className: 'spider-pop-head' }, [
+      el('div', {}, [
+        el('div', { className: 'spider-pop-title', text: 'Presupuesto de Tokens' }),
+        providerVal
+      ]),
+      ultraBadge
+    ]),
+    el('div', { className: 'spider-pop-grid' }, [
+      el('div', { className: 'spider-stat-card' }, [
+        el('div', { className: 'spider-stat-label', text: 'Consumidos' }),
+        usedVal
+      ]),
+      el('div', { className: 'spider-stat-card' }, [
+        el('div', { className: 'spider-stat-label', text: 'Disponibles' }),
+        remVal
+      ])
+    ]),
+    savedBanner,
+    el('div', { className: 'spider-controls' }, [
+      limitInput,
+      el('button', {
+        type: 'button',
+        className: 'spider-btn spider-btn-primary',
+        text: 'Guardar',
+        onClick: () => {
+          const val = Number(limitInput.value);
+          if (val >= 1000) tokenBudgetTracker.setBudgetLimit(null, val);
+        }
+      }),
+      el('button', {
+        type: 'button',
+        className: 'spider-btn',
+        text: '↺',
+        title: 'Reiniciar contador del proveedor actual',
+        onClick: () => tokenBudgetTracker.resetSession(tokenBudgetTracker.getSnapshot().activeProvider)
+      })
+    ])
+  ]);
+
+  document.addEventListener('click', () => {
+    if (spiderPopoverOpen) {
+      spiderPopoverOpen = false;
+      popover.classList.add('is-hidden');
+    }
+  });
+
+  host.appendChild(pill);
+  host.appendChild(popover);
+  spiderRefs = { pill, pillText, pillPct, progress, popover, ultraBadge, providerVal, usedVal, remVal, savedBanner, limitInput };
+
+  window.addEventListener('spider:budget-updated', e => updateSpiderBudgetWidget(e.detail));
+  updateSpiderBudgetWidget();
+}
+
 // Puente global limpio para integración sin bundler con index.html
 window.MisDotsVault = {
   init: initVaultSystem,
@@ -742,7 +869,15 @@ window.MisDotsVault = {
   disconnectGoogle: disconnectGoogleOAuth,
   getCounts: getCachedVaultCounts,
   getPromptBlock: getVaultPromptBlock,
-  runMetaTools: runVaultMetaToolsFromReply
+  runMetaTools: runVaultMetaToolsFromReply,
+  spider: {
+    assembleTurn,
+    getLightNodes: () => vaultSearch.getLightNodes(400),
+    getBudget: p => tokenBudgetTracker.getSnapshot(p),
+    setActiveProvider: (p, m) => tokenBudgetTracker.setActiveProvider(p, m),
+    recordTurn: data => tokenBudgetTracker.recordTurn(data),
+    recordSavings: n => tokenBudgetTracker.recordSpiderSavings(n)
+  }
 };
 
 initVaultSystem().catch(() => {});

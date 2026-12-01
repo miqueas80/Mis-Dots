@@ -41,11 +41,13 @@ export class VaultSearchIndex {
       const entry = {
         id: r.id,
         type: r.type,
+        title: r.title || r.name || r.id,
         name: r.name || r.title || r.id,
         provider: r.provider || '',
         category: r.category || '',
         tags: Array.isArray(r.tags) ? r.tags : [],
         summary: r.summary || r.description || '',
+        links: Array.isArray(r.links) ? r.links : (Array.isArray(r.requiredConnectors) ? r.requiredConnectors : []),
         transport: r.transport || '',
         authRef: r.authRef || '',
         authFlow: r.authFlow || '',
@@ -184,15 +186,26 @@ export class VaultSearchIndex {
     return { query, type, count: results.length, elapsedMs, results };
   }
 
+  /**
+   * Devuelve una vista ligera de nodos para el crawler de grafo SPIDER-CORE
+   * sin hidratar payloads completos en RAM.
+   */
+  getLightNodes(limit = 0) {
+    const src = limit > 0 ? this.entries.slice(0, limit) : this.entries;
+    return src.map(e => this._stripInternal(e));
+  }
+
   _stripInternal(e) {
     return {
       id: e.id,
       type: e.type,
+      title: e.title || e.name,
       name: e.name,
       provider: e.provider,
       category: e.category,
       tags: e.tags,
       summary: e.summary,
+      links: e.links || [],
       transport: e.transport,
       authRef: e.authRef,
       authFlow: e.authFlow,

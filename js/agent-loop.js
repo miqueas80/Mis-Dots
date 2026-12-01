@@ -5,7 +5,9 @@
 
 import { STORES, getRecord } from './vault-db.js';
 import { vaultSearch } from './vault-search.js';
-import { executeConnector, sanitizeSecretOutput } from './vault-executor.js';
+import { executeConnector, readCCRTool, sanitizeSecretOutput } from './vault-executor.js';
+import { assembleTurn, trySerializeTabular, compressReversible, estimateTokens } from './spider-context-engine.js';
+import { tokenBudgetTracker } from './token-budget-tracker.js';
 
 /**
  * Definición formal de las ÚNICAS 3 meta-herramientas expuestas al LLM en cada turno.
@@ -78,7 +80,8 @@ export function parseMetaToolCalls(text) {
   const patterns = [
     { name: 'search_vault', re: /\[\[SEARCH_VAULT:\s*(\{[\s\S]*?\})\s*\]\]/g },
     { name: 'load_skill', re: /\[\[LOAD_SKILL:\s*(\{[\s\S]*?\})\s*\]\]/g },
-    { name: 'execute_connector', re: /\[\[EXECUTE_CONNECTOR:\s*(\{[\s\S]*?\})\s*\]\]/g }
+    { name: 'execute_connector', re: /\[\[EXECUTE_CONNECTOR:\s*(\{[\s\S]*?\})\s*\]\]/g },
+    { name: 'read_ccr', re: /\[\[READ_CCR:\s*(\{[\s\S]*?\})\s*\]\]/g }
   ];
   for (const { name, re } of patterns) {
     for (const m of src.matchAll(re)) {
@@ -142,6 +145,10 @@ export async function dispatchMetaTool(name, args = {}, ctx = {}) {
     );
   }
 
+  if (name === 'read_ccr') {
+    return readCCRTool(args.ccrId || args.id, args.offset ?? 0, args.length ?? 1200);
+  }
+
   return { ok: false, error: `Meta-herramienta desconocida: ${name}` };
 }
 
@@ -167,7 +174,11 @@ export function formatMetaToolObservation(name, result) {
 export async function runFailoverAgentLoop({
   providers = [],
   callProvider,
+  staticSystemPrefix = '',
   messages = [],
+  graphNodes = [],
+  providerTier = 'balanced',
+  budgetTracker = tokenBudgetTracker,
   metaCtx = {},
   maxSteps = 6,
   onStep = null,
@@ -181,6 +192,13 @@ export async function runFailoverAgentLoop({
   for (let step = 0; step < maxSteps; step++) {
     let assistantText = '';
     let succeeded = false;
+    let activeProv = null;
+    let activeModel = '';
+    let apiUsage = null;
+    let assembled = null;
+
+    const lastUser = [...history].reverse().find(m => m.role === 'user');
+    const userQuery = String(lastUser?.content || '');
 
     for (let pIdx = 0; pIdx < providers.length; pIdx++) {
       const prov = providers[pIdx];
@@ -188,9 +206,35 @@ export async function runFailoverAgentLoop({
         ? prov.freeModels
         : [prov.model].filter(Boolean);
 
+      const snap = budgetTracker ? budgetTracker.getSnapshot(prov.provider) : null;
+      const ultraSaveMode = Boolean(snap?.ultraSaveMode);
+
+      assembled = assembleTurn({
+        staticSystemPrefix,
+        userQuery: '',
+        graphNodes: step === 0 ? graphNodes : [],
+        recentTurns: history,
+        providerTier: prov.tier || providerTier,
+        ultraSaveMode
+      });
+
       for (const model of modelsToTry) {
         try {
-          assistantText = await callProvider({ ...prov, model }, history, step);
+          if (budgetTracker) budgetTracker.setActiveProvider(prov.provider, model);
+          const rawOut = await callProvider(
+            { ...prov, model, max_tokens: assembled.max_tokens, temperature: assembled.temperature, system: assembled.system },
+            assembled.messages,
+            step
+          );
+          if (rawOut && typeof rawOut === 'object') {
+            assistantText = String(rawOut.content || '');
+            apiUsage = rawOut.usage || null;
+          } else {
+            assistantText = String(rawOut || '');
+            apiUsage = null;
+          }
+          activeProv = prov;
+          activeModel = model;
           succeeded = true;
           break;
         } catch (err) {
@@ -199,7 +243,6 @@ export async function runFailoverAgentLoop({
           if (onProviderFailover) {
             onProviderFailover({ provider: prov.provider, model, error: cleanMsg });
           }
-          // Ante 403/429/402/404/timeout rota al siguiente modelo gratuito o al siguiente proveedor
         }
       }
       if (succeeded) break;
@@ -209,8 +252,21 @@ export async function runFailoverAgentLoop({
       throw new Error(`Failover agotado:\n${providerErrors.join('\n')}`);
     }
 
+    if (budgetTracker && activeProv) {
+      const inputChars = (assembled?.system?.length || 0) +
+        (assembled?.messages || []).reduce((acc, m) => acc + String(m.content || '').length, 0);
+      budgetTracker.recordTurn({
+        provider: activeProv.provider,
+        model: activeModel,
+        usage: apiUsage,
+        inputChars,
+        outputChars: assistantText.length,
+        tokensSavedBySpider: assembled?.metrics?.estimatedTokensSaved || 0
+      });
+    }
+
     const calls = parseMetaToolCalls(assistantText);
-    if (onStep) onStep({ step, assistantText, calls });
+    if (onStep) onStep({ step, assistantText, calls, assembled });
     if (!calls.length) {
       return { content: assistantText, toolLog, providerErrors, steps: step + 1 };
     }
@@ -219,7 +275,15 @@ export async function runFailoverAgentLoop({
     for (const call of calls) {
       const result = await dispatchMetaTool(call.name, call.args, metaCtx);
       toolLog.push({ step, name: call.name, args: call.args, result });
-      observations.push(formatMetaToolObservation(call.name, result));
+      let obsText = formatMetaToolObservation(call.name, result);
+      if (call.name === 'search_vault' && result?.results?.length) {
+        const tab = trySerializeTabular(result.results, 'vault_hits');
+        const ccr = await compressReversible(tab.text, { threshold: 1100, previewChars: 550, label: 'search_vault' });
+        obsText = `Resultados search_vault (${result.count} en ${result.elapsedMs} ms):\n${ccr.text}`;
+        const saved = (tab.savedChars || 0) + (ccr.savedChars || 0);
+        if (saved > 0 && budgetTracker) budgetTracker.recordSpiderSavings(estimateTokens(' '.repeat(saved)));
+      }
+      observations.push(obsText);
     }
 
     history.push({ role: 'assistant', content: assistantText });

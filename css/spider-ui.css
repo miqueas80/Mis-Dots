@@ -1,0 +1,230 @@
+/* spider-ui.css — Indicador visual reactivo de tokens SPIDER-CORE (100% CSP-safe, sin estilos inline) */
+
+:root {
+  --spider-ok: #10b981;
+  --spider-warn: #f59e0b;
+  --spider-critical: #f43f5e;
+  --spider-color: var(--spider-ok);
+  --spider-bg: rgba(16, 185, 129, 0.10);
+  --spider-border: rgba(16, 185, 129, 0.32);
+}
+
+.spider-mount {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.spider-pill {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--spider-border);
+  background: var(--spider-bg);
+  color: inherit;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.16s ease, border-color 0.2s ease, background-color 0.2s ease;
+  min-width: 118px;
+}
+
+.spider-pill:hover {
+  transform: translateY(-1px);
+}
+
+.spider-pill[data-level="ok"] {
+  --spider-color: var(--spider-ok);
+  --spider-bg: rgba(16, 185, 129, 0.10);
+  --spider-border: rgba(16, 185, 129, 0.34);
+}
+
+.spider-pill[data-level="warn"] {
+  --spider-color: var(--spider-warn);
+  --spider-bg: rgba(245, 158, 11, 0.12);
+  --spider-border: rgba(245, 158, 11, 0.40);
+}
+
+.spider-pill[data-level="critical"] {
+  --spider-color: var(--spider-critical);
+  --spider-bg: rgba(244, 63, 94, 0.14);
+  --spider-border: rgba(244, 63, 94, 0.45);
+}
+
+.spider-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.1;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.spider-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--spider-color);
+  flex: none;
+}
+
+.spider-pct {
+  color: var(--spider-color);
+  font-weight: 700;
+}
+
+.spider-progress {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.spider-progress::-webkit-progress-bar {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+.spider-progress::-webkit-progress-value {
+  background: var(--spider-color);
+  border-radius: 9999px;
+  transition: width 0.25s ease;
+}
+
+.spider-progress::-moz-progress-bar {
+  background: var(--spider-color);
+  border-radius: 9999px;
+}
+
+.spider-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 288px;
+  border-radius: 16px;
+  padding: 14px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 20px 44px rgba(2, 6, 23, 0.22);
+  z-index: 60;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dark .spider-popover {
+  background: #161b26;
+  color: #f1f5f9;
+  border-color: #1e293b;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+
+.spider-popover.is-hidden {
+  display: none;
+}
+
+.spider-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.spider-pop-title {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.spider-badge-ultra {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(244, 63, 94, 0.16);
+  color: #f43f5e;
+}
+
+.spider-pop-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.spider-stat-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.10);
+}
+
+.spider-stat-label {
+  font-size: 10px;
+  opacity: 0.72;
+  margin-bottom: 2px;
+}
+
+.spider-stat-val {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.spider-saved-banner {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.10);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: #10b981;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.spider-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.spider-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.spider-btn {
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spider-btn-primary {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+
+@media (max-width: 640px) {
+  .spider-pill {
+    min-width: 96px;
+    padding: 4px 8px;
+  }
+}
