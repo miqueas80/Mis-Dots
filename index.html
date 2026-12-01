@@ -265,6 +265,11 @@
               <span id="connectorsBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-500">0</span>
             </button>
 
+            <button type="button" onclick="closeToolsMenu(); window.MisDotsVault && window.MisDotsVault.openModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>🧰</span> Bóveda Conectores & Skills</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 font-semibold">Lazy</span>
+            </button>
+
             <button type="button" onclick="closeToolsMenu(); openMemoryModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
               <span class="flex items-center gap-2 font-medium"><span>🧠</span> Memoria y Conocimiento</span>
               <span id="memoryBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-500">0</span>
@@ -1606,7 +1611,8 @@ Herramientas disponibles (invocalas con etiquetas exactas cuando necesites actua
 ${localDirHandle || virtualFolderFiles.size ? '- Carpeta PC conectada: [[FS_LIST]], [[FS_READ: archivo]], [[FS_WRITE: archivo | contenido]]' : ''}
 ${state.connectors.ghToken ? '- GitHub conectado: [[GH_LIST_REPOS]], [[GH_READ_FILE: owner/repo/ruta]], [[GH_CREATE_ISSUE: owner/repo | Título | Cuerpo]]' : ''}
 ${state.connectors.notionToken ? '- Notion conectado: [[NOTION_SEARCH: consulta]], [[NOTION_CREATE_PAGE: parent_id | Título | Contenido]]' : ''}
-${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: consulta]], [[GMAIL_SEND: destino | asunto | cuerpo]], [[GDRIVE_SEARCH: consulta]], [[GDOCS_CREATE: Título | Contenido]], [[GCAL_LIST]], [[GCAL_CREATE: Título | ISO_inicio | ISO_fin | Descripción]]' : ''}`;
+${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: consulta]], [[GMAIL_SEND: destino | asunto | cuerpo]], [[GDRIVE_SEARCH: consulta]], [[GDOCS_CREATE: Título | Contenido]], [[GCAL_LIST]], [[GCAL_CREATE: Título | ISO_inicio | ISO_fin | Descripción]]' : ''}
+${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   }
 
   async function executeAgentTools(dot, reply, ctx = {}) {
@@ -1838,6 +1844,14 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
           observations.push(`Archivos en Drive: ${JSON.stringify(data.files || [])}`);
         } catch (e) { observations.push(`Error Drive: ${e.message}`); }
       }
+    }
+
+    if (window.MisDotsVault) {
+      const vaultObs = await window.MisDotsVault.runMetaTools(reply, {
+        defaultProxyUrl: state.cfg.corsProxyUrl || '',
+        signal: ctx.signal || null
+      });
+      if (vaultObs.length) observations.push(...vaultObs);
     }
 
     return observations;
@@ -3268,5 +3282,6 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
   init();
 })();
 </script>
+<script type="module" src="./js/vault-ui.js"></script>
 </body>
 </html>

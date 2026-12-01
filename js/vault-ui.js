@@ -1,0 +1,465 @@
+/**
+ * vault-ui.js — Interfaz modular de gestión e importación de la Bóveda de Conectores y Skills.
+ * - Construcción segura del DOM (sin innerHTML inseguro con datos externos / anti-XSS)
+ * - Búsqueda instantánea en RAM (<= 15 ms) con medición de latencia
+ * - Importador por lotes JSON / MCP con barra de progreso no bloqueante
+ * - Gestor de credentials_vault (tokens enmascarados)
+ * - Diálogo nativo de confirmación explícita para acciones con consequentialHint === true
+ */
+
+import {
+  STORES,
+  ensureStarterCatalog,
+  getVaultCounts,
+  getRecord,
+  putRecord,
+  deleteRecord,
+  listAllCredentials,
+  normalizeCredential,
+  importCatalogBatch
+} from './vault-db.js';
+import { vaultSearch } from './vault-search.js';
+import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool } from './agent-loop.js';
+
+let cachedCounts = { connectors: 0, skills: 0, credentials: 0 };
+let activeTab = 'explore';
+let activeFilter = 'all';
+let modalEl = null;
+let confirmEl = null;
+
+function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'className') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+  }
+  for (const c of children) {
+    if (typeof c === 'string') node.appendChild(document.createTextNode(c));
+    else if (c) node.appendChild(c);
+  }
+  return node;
+}
+
+export async function initVaultSystem() {
+  await ensureStarterCatalog();
+  await vaultSearch.rebuildFromDB();
+  cachedCounts = await getVaultCounts();
+  ensureModalsMounted();
+  return cachedCounts;
+}
+
+export function getCachedVaultCounts() {
+  return cachedCounts;
+}
+
+export function getVaultPromptBlock() {
+  return buildVaultMetaPrompt(cachedCounts);
+}
+
+export async function runVaultMetaToolsFromReply(reply, { defaultProxyUrl = '', signal = null } = {}) {
+  const calls = parseMetaToolCalls(reply.content || '');
+  if (!calls.length) return [];
+  const observations = [];
+
+  for (const call of calls) {
+    const labelMap = {
+      search_vault: `Bóveda: buscando "${String(call.args.query || '').slice(0, 32)}"`,
+      load_skill: `Bóveda: cargando skill "${call.args.skill_id || ''}"`,
+      execute_connector: `Bóveda: ejecutando "${call.args.connector_id || ''}"`
+    };
+    const badge = labelMap[call.name] || `Bóveda: ${call.name}`;
+    if (Array.isArray(reply.tools) && !reply.tools.includes(badge)) {
+      reply.tools.push(badge);
+    }
+
+    const res = await dispatchMetaTool(call.name, call.args, {
+      defaultProxyUrl,
+      signal,
+      onConfirm: requestConsequentialConfirmation
+    });
+    observations.push(`Resultado de ${call.name}:\n${JSON.stringify(res)}`);
+  }
+  return observations;
+}
+
+/**
+ * Diálogo de confirmación explícita para acciones consecuentes (consequentialHint: true).
+ */
+export function requestConsequentialConfirmation(action) {
+  ensureModalsMounted();
+  return new Promise(resolve => {
+    const titleEl = confirmEl.querySelector('[data-confirm-title]');
+    const metaEl = confirmEl.querySelector('[data-confirm-meta]');
+    const argsEl = confirmEl.querySelector('[data-confirm-args]');
+    const btnOk = confirmEl.querySelector('[data-confirm-ok]');
+    const btnCancel = confirmEl.querySelector('[data-confirm-cancel]');
+
+    titleEl.textContent = action.name || action.connector_id;
+    metaEl.textContent = `${action.method || 'POST'} · ${action.transport || 'http'}${action.summary ? ` — ${action.summary}` : ''}`;
+    argsEl.textContent = JSON.stringify(action.args || {}, null, 2);
+
+    const cleanup = answer => {
+      btnOk.onclick = null;
+      btnCancel.onclick = null;
+      confirmEl.oncancel = null;
+      if (confirmEl.open) confirmEl.close();
+      resolve(answer);
+    };
+
+    btnOk.onclick = () => cleanup(true);
+    btnCancel.onclick = () => cleanup(false);
+    confirmEl.oncancel = e => { e.preventDefault(); cleanup(false); };
+    confirmEl.showModal();
+  });
+}
+
+function ensureModalsMounted() {
+  if (!modalEl) {
+    modalEl = el('dialog', {
+      id: 'skillsConnectorsVaultModal',
+      className: 'rounded-2xl p-0 w-[95%] max-w-2xl bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60'
+    });
+    document.body.appendChild(modalEl);
+  }
+  if (!confirmEl) {
+    confirmEl = el('dialog', {
+      id: 'vaultConfirmModal',
+      className: 'rounded-2xl p-0 w-[92%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-amber-500/40 shadow-2xl backdrop:bg-black/70'
+    }, [
+      el('div', { className: 'p-5 space-y-3 text-xs' }, [
+        el('div', { className: 'flex items-center gap-2 text-amber-500 font-bold text-sm' }, [
+          el('span', { text: '⚠️ Confirmación requerida' })
+        ]),
+        el('div', { className: 'font-semibold text-sm', 'data-confirm-title': '' }),
+        el('p', { className: 'text-slate-500 dark:text-slate-400', 'data-confirm-meta': '' }),
+        el('pre', {
+          className: 'p-3 rounded-xl bg-slate-100 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 overflow-auto max-h-44 font-mono text-[11px]',
+          'data-confirm-args': ''
+        }),
+        el('div', { className: 'flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800' }, [
+          el('button', {
+            type: 'button',
+            'data-confirm-cancel': '',
+            className: 'px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium',
+            text: 'Cancelar'
+          }),
+          el('button', {
+            type: 'button',
+            'data-confirm-ok': '',
+            className: 'px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold',
+            text: 'Confirmar y ejecutar'
+          })
+        ])
+      ])
+    ]);
+    document.body.appendChild(confirmEl);
+  }
+}
+
+export async function openVaultModal() {
+  ensureModalsMounted();
+  if (!vaultSearch.ready) await vaultSearch.rebuildFromDB();
+  cachedCounts = await getVaultCounts();
+  renderVaultModal();
+  if (!modalEl.open) modalEl.showModal();
+}
+
+function renderVaultModal() {
+  modalEl.textContent = '';
+
+  const header = el('div', { className: 'px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3' }, [
+    el('div', {}, [
+      el('h2', { className: 'text-base font-bold', text: 'Bóveda de Conectores y Skills' }),
+      el('p', {
+        className: 'text-[11px] text-slate-500 dark:text-slate-400',
+        text: `${cachedCounts.connectors} conectores · ${cachedCounts.skills} skills · ${cachedCounts.credentials} credenciales (carga bajo demanda)`
+      })
+    ]),
+    el('button', {
+      type: 'button',
+      className: 'p-1.5 rounded-lg text-slate-400 hover:text-slate-600',
+      text: '✕',
+      onClick: () => modalEl.close()
+    })
+  ]);
+
+  const tabBtn = (id, label) => el('button', {
+    type: 'button',
+    className: `px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+      activeTab === id
+        ? 'bg-indigo-600 text-white'
+        : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+    }`,
+    text: label,
+    onClick: () => { activeTab = id; renderVaultModal(); }
+  });
+
+  const tabs = el('div', { className: 'px-5 pt-3 flex items-center gap-1.5 border-b border-slate-200/70 dark:border-slate-800/70 pb-3' }, [
+    tabBtn('explore', '🔍 Explorar'),
+    tabBtn('import', '📦 Importar por lotes'),
+    tabBtn('credentials', '🔑 Credenciales')
+  ]);
+
+  const body = el('div', { className: 'p-5 space-y-3 text-xs max-h-[68vh] overflow-y-auto' });
+
+  if (activeTab === 'explore') renderExploreTab(body);
+  else if (activeTab === 'import') renderImportTab(body);
+  else renderCredentialsTab(body);
+
+  modalEl.appendChild(el('div', { className: 'flex flex-col' }, [header, tabs, body]));
+}
+
+function renderExploreTab(container) {
+  const searchInput = el('input', {
+    type: 'search',
+    placeholder: 'Buscar en la bóveda (ej: github, clima, wikipedia, webhook, auditoría)…',
+    className: 'w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-xs'
+  });
+
+  const latencyLabel = el('span', { className: 'text-[10px] font-mono text-slate-400' });
+  const resultsBox = el('div', { className: 'space-y-2' });
+  const detailBox = el('pre', {
+    className: 'hidden p-3 rounded-xl bg-slate-950 text-slate-200 text-[11px] font-mono overflow-auto max-h-48'
+  });
+
+  const filterPill = (val, label) => el('button', {
+    type: 'button',
+    className: `px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+      activeFilter === val
+        ? 'border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
+        : 'border-slate-200 dark:border-slate-800 text-slate-500'
+    }`,
+    text: label,
+    onClick: () => { activeFilter = val; renderVaultModal(); }
+  });
+
+  const runSearch = () => {
+    const t0 = performance.now();
+    const hits = vaultSearch.searchLight({ query: searchInput.value, type: activeFilter, limit: 20 });
+    const ms = Math.round((performance.now() - t0) * 100) / 100;
+    latencyLabel.textContent = `${hits.length} resultados en ${ms} ms`;
+    resultsBox.textContent = '';
+
+    if (!hits.length) {
+      resultsBox.appendChild(el('p', { className: 'text-slate-400 py-4 text-center', text: 'Sin coincidencias en el índice local.' }));
+      return;
+    }
+
+    for (const item of hits) {
+      const card = el('div', {
+        className: 'p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2'
+      }, [
+        el('div', { className: 'min-w-0 space-y-0.5' }, [
+          el('div', { className: 'flex items-center flex-wrap gap-1.5' }, [
+            el('span', {
+              className: `px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                item.type === 'skill' ? 'bg-purple-500/15 text-purple-500' : 'bg-emerald-500/15 text-emerald-500'
+              }`,
+              text: item.type === 'skill' ? 'SKILL' : (item.transport || 'HTTP').toUpperCase()
+            }),
+            el('span', { className: 'font-semibold text-xs truncate', text: item.name }),
+            item.consequentialHint
+              ? el('span', { className: 'px-1.5 py-0.5 rounded-md text-[10px] bg-amber-500/15 text-amber-500', text: '⚠️ Consecuente' })
+              : null
+          ]),
+          el('p', { className: 'text-[11px] text-slate-500 dark:text-slate-400', text: item.summary || item.id }),
+          el('div', { className: 'text-[10px] font-mono text-slate-400', text: `id: ${item.id}` })
+        ]),
+        el('div', { className: 'flex items-center gap-1 flex-none' }, [
+          el('button', {
+            type: 'button',
+            className: 'px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] hover:border-indigo-400',
+            text: 'Ver ficha',
+            onClick: async () => {
+              const store = item.type === 'skill' ? STORES.SKILLS : STORES.CONNECTORS;
+              const full = await getRecord(store, item.id);
+              detailBox.textContent = JSON.stringify(full, null, 2);
+              detailBox.classList.remove('hidden');
+            }
+          }),
+          el('button', {
+            type: 'button',
+            className: 'px-2 py-1 rounded-lg text-rose-500 hover:bg-rose-500/10 text-[10px]',
+            text: '✕',
+            onClick: async () => {
+              const store = item.type === 'skill' ? STORES.SKILLS : STORES.CONNECTORS;
+              await deleteRecord(store, item.id);
+              await vaultSearch.rebuildFromDB();
+              cachedCounts = await getVaultCounts();
+              renderVaultModal();
+            }
+          })
+        ])
+      ]);
+      resultsBox.appendChild(card);
+    }
+  };
+
+  searchInput.addEventListener('input', runSearch);
+
+  container.appendChild(searchInput);
+  container.appendChild(el('div', { className: 'flex items-center justify-between gap-2' }, [
+    el('div', { className: 'flex items-center gap-1.5' }, [
+      filterPill('all', 'Todos'),
+      filterPill('connector', 'Conectores'),
+      filterPill('skill', 'Skills')
+    ]),
+    latencyLabel
+  ]));
+  container.appendChild(detailBox);
+  container.appendChild(resultsBox);
+  runSearch();
+}
+
+function renderImportTab(container) {
+  const statusEl = el('div', { className: 'text-[11px] text-slate-500 dark:text-slate-400' });
+  const textarea = el('textarea', {
+    rows: '7',
+    placeholder: '{"connectors": [...], "skills": [...]}  ó manifiesto MCP {"server":"mi-mcp","endpoint":"https://...","tools":[...]}',
+    className: 'w-full rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono text-[11px]'
+  });
+
+  const fileInput = el('input', { type: 'file', accept: '.json,application/json', className: 'hidden' });
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    textarea.value = await f.text();
+    statusEl.textContent = `Archivo "${f.name}" cargado (${Math.round(f.size / 1024)} KB). Listo para importar.`;
+    fileInput.value = '';
+  });
+
+  const runImport = async payload => {
+    statusEl.textContent = 'Importando por lotes sin bloquear el navegador…';
+    const res = await importCatalogBatch(payload, {
+      chunkSize: 150,
+      onProgress: ({ processed, total }) => {
+        statusEl.textContent = `Importando ${processed} / ${total}…`;
+      }
+    });
+    await vaultSearch.rebuildFromDB();
+    cachedCounts = await getVaultCounts();
+    statusEl.textContent = `✅ Importados: ${res.importedConnectors} conectores, ${res.importedSkills} skills, ${res.importedCredentials} credenciales.`;
+  };
+
+  container.appendChild(el('p', {
+    className: 'text-slate-500 dark:text-slate-400 leading-relaxed',
+    text: 'Importá catálogos masivos JSON o manifiestos MCP. Se guardan en IndexedDB por bloques sin inflar la RAM ni el prompt del modelo.'
+  }));
+  container.appendChild(fileInput);
+  container.appendChild(textarea);
+  container.appendChild(el('div', { className: 'flex flex-wrap items-center gap-2' }, [
+    el('button', {
+      type: 'button',
+      className: 'px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium',
+      text: '📂 Cargar archivo JSON',
+      onClick: () => fileInput.click()
+    }),
+    el('button', {
+      type: 'button',
+      className: 'px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold',
+      text: 'Importar JSON',
+      onClick: async () => {
+        try {
+          const parsed = JSON.parse(textarea.value);
+          await runImport(parsed);
+        } catch (e) {
+          statusEl.textContent = `❌ JSON inválido: ${e.message}`;
+        }
+      }
+    })
+  ]));
+  container.appendChild(statusEl);
+}
+
+async function renderCredentialsTab(container) {
+  const idInput = el('input', {
+    type: 'text',
+    placeholder: 'ID de referencia (ej: github, notion, mcp-crm)',
+    className: 'w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono'
+  });
+  const schemeSel = el('select', {
+    className: 'rounded-xl px-2.5 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700'
+  }, [
+    el('option', { value: 'bearer', text: 'Bearer Token' }),
+    el('option', { value: 'header', text: 'Header custom' }),
+    el('option', { value: 'query', text: 'Query param' })
+  ]);
+  const tokenInput = el('input', {
+    type: 'password',
+    placeholder: 'Token / API Key (se guarda solo localmente en IndexedDB)',
+    className: 'w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700'
+  });
+  const proxyInput = el('input', {
+    type: 'url',
+    placeholder: 'Proxy CORS opcional (ej: https://tu-worker.workers.dev/?url=)',
+    className: 'w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono'
+  });
+
+  const listBox = el('div', { className: 'space-y-1.5 pt-2' });
+
+  const saveBtn = el('button', {
+    type: 'button',
+    className: 'px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold',
+    text: '+ Guardar credencial',
+    onClick: async () => {
+      const cred = normalizeCredential({
+        id: idInput.value,
+        scheme: schemeSel.value,
+        token: tokenInput.value,
+        proxyUrl: proxyInput.value
+      });
+      if (!cred || !cred.token) return;
+      await putRecord(STORES.CREDENTIALS, cred);
+      cachedCounts = await getVaultCounts();
+      renderVaultModal();
+    }
+  });
+
+  container.appendChild(el('div', { className: 'grid grid-cols-1 sm:grid-cols-3 gap-2' }, [
+    el('div', { className: 'sm:col-span-2' }, [idInput]),
+    schemeSel
+  ]));
+  container.appendChild(tokenInput);
+  container.appendChild(proxyInput);
+  container.appendChild(saveBtn);
+  container.appendChild(listBox);
+
+  const creds = await listAllCredentials();
+  if (!creds.length) {
+    listBox.appendChild(el('p', { className: 'text-slate-400', text: 'No hay credenciales guardadas todavía.' }));
+    return;
+  }
+  for (const c of creds) {
+    listBox.appendChild(el('div', {
+      className: 'p-2.5 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 flex items-center justify-between'
+    }, [
+      el('div', {}, [
+        el('div', { className: 'font-mono font-semibold', text: `${c.id} (${c.scheme})` }),
+        el('div', { className: 'text-[10px] text-slate-400', text: `Token: ••••••••${c.proxyUrl ? ' · Proxy configurado' : ''}` })
+      ]),
+      el('button', {
+        type: 'button',
+        className: 'text-rose-500 hover:underline text-[11px]',
+        text: 'Eliminar',
+        onClick: async () => {
+          await deleteRecord(STORES.CREDENTIALS, c.id);
+          cachedCounts = await getVaultCounts();
+          renderVaultModal();
+        }
+      })
+    ]));
+  }
+}
+
+// Puente global limpio para integración sin bundler con index.html
+window.MisDotsVault = {
+  init: initVaultSystem,
+  openModal: openVaultModal,
+  getCounts: getCachedVaultCounts,
+  getPromptBlock: getVaultPromptBlock,
+  runMetaTools: runVaultMetaToolsFromReply
+};
+
+initVaultSystem().catch(() => {});

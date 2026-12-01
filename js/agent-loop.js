@@ -1,0 +1,219 @@
+/**
+ * agent-loop.js — Meta-herramientas de la Bóveda (máximo 3 en el prompt inicial)
+ * y bucle agéntico con soporte multi-proveedor + failover automático.
+ */
+
+import { STORES, getRecord } from './vault-db.js';
+import { vaultSearch } from './vault-search.js';
+import { executeConnector, sanitizeSecretOutput } from './vault-executor.js';
+
+/**
+ * Definición formal de las ÚNICAS 3 meta-herramientas expuestas al LLM en cada turno.
+ * Mantiene el prompt inicial mínimo y constante aunque haya miles de conectores/skills en IndexedDB.
+ */
+export const VAULT_META_TOOLS = Object.freeze([
+  {
+    name: 'search_vault',
+    description: 'Busca conectores o skills relevantes en la Bóveda local y devuelve solo los esquemas del top-N.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string' },
+        type: { type: 'string', enum: ['connector', 'skill', 'all'], default: 'all' },
+        limit: { type: 'number', default: 5 }
+      },
+      required: ['query']
+    }
+  },
+  {
+    name: 'load_skill',
+    description: 'Carga bajo demanda las instrucciones completas y pasos de una skill específica.',
+    parameters: {
+      type: 'object',
+      properties: { skill_id: { type: 'string' } },
+      required: ['skill_id']
+    }
+  },
+  {
+    name: 'execute_connector',
+    description: 'Ejecuta un conector de la Bóveda validando parámetros y respetando confirmaciones.',
+    parameters: {
+      type: 'object',
+      properties: {
+        connector_id: { type: 'string' },
+        args: { type: 'object' },
+        confirmed: { type: 'boolean', default: false }
+      },
+      required: ['connector_id']
+    }
+  }
+]);
+
+/**
+ * Bloque compacto para el System Prompt: solo 3 meta-herramientas, cero esquemas masivos.
+ */
+export function buildVaultMetaPrompt({ connectors = 0, skills = 0 } = {}) {
+  return `Bóveda de Conectores y Skills bajo demanda (${connectors} conectores, ${skills} skills indexados localmente; NO cargados en este prompt):
+Usá estas 3 meta-herramientas cuando necesites integraciones o procedimientos externos:
+- Buscar en bóveda: [[SEARCH_VAULT: {"query":"...","type":"all","limit":5}]]
+- Cargar skill completa: [[LOAD_SKILL: {"skill_id":"..."}]]
+- Ejecutar conector: [[EXECUTE_CONNECTOR: {"connector_id":"...","args":{},"confirmed":false}]]
+Regla: buscá primero con SEARCH_VAULT antes de adivinar IDs; si un conector tiene consequentialHint=true, pedí confirmación explícita al usuario antes de pasar confirmed:true.`;
+}
+
+function safeJsonParse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extrae llamadas a las 3 meta-herramientas desde la respuesta textual del LLM.
+ */
+export function parseMetaToolCalls(text) {
+  const src = String(text || '');
+  const calls = [];
+  const patterns = [
+    { name: 'search_vault', re: /\[\[SEARCH_VAULT:\s*(\{[\s\S]*?\})\s*\]\]/g },
+    { name: 'load_skill', re: /\[\[LOAD_SKILL:\s*(\{[\s\S]*?\})\s*\]\]/g },
+    { name: 'execute_connector', re: /\[\[EXECUTE_CONNECTOR:\s*(\{[\s\S]*?\})\s*\]\]/g }
+  ];
+  for (const { name, re } of patterns) {
+    for (const m of src.matchAll(re)) {
+      const parsed = safeJsonParse(m[1]);
+      if (parsed && typeof parsed === 'object') {
+        calls.push({ name, args: parsed });
+      }
+    }
+  }
+  return calls;
+}
+
+/**
+ * Despacha una de las 3 meta-herramientas bajo demanda.
+ */
+export async function dispatchMetaTool(name, args = {}, ctx = {}) {
+  if (name === 'search_vault') {
+    const searchImpl = ctx.searchIndex || vaultSearch;
+    return searchImpl.searchHydrated({
+      query: String(args.query || ''),
+      type: ['connector', 'skill', 'all'].includes(args.type) ? args.type : 'all',
+      limit: Number(args.limit) || 5
+    });
+  }
+
+  if (name === 'load_skill') {
+    const skillId = String(args.skill_id || '').trim();
+    if (!skillId) return { ok: false, error: 'Falta skill_id' };
+    const loader = ctx.getSkill || (id => getRecord(STORES.SKILLS, id));
+    const skill = await loader(skillId);
+    if (!skill) return { ok: false, error: `Skill "${skillId}" no encontrada.` };
+    return {
+      ok: true,
+      skill: {
+        id: skill.id,
+        title: skill.title,
+        description: skill.description,
+        requiredConnectors: skill.requiredConnectors,
+        steps: skill.steps,
+        instructions: skill.instructions
+      }
+    };
+  }
+
+  if (name === 'execute_connector') {
+    return executeConnector(
+      {
+        connector_id: args.connector_id,
+        args: args.args || {},
+        confirmed: Boolean(args.confirmed)
+      },
+      {
+        getConnector: ctx.getConnector,
+        getCredential: ctx.getCredential,
+        fetchImpl: ctx.fetchImpl,
+        defaultProxyUrl: ctx.defaultProxyUrl || '',
+        onConfirm: ctx.onConfirm || null,
+        timeoutMs: ctx.timeoutMs || 20000,
+        signal: ctx.signal || null
+      }
+    );
+  }
+
+  return { ok: false, error: `Meta-herramienta desconocida: ${name}` };
+}
+
+/**
+ * Bucle agéntico con failover multi-proveedor y rotación ante 403/429/timeout sin romper el turno.
+ */
+export async function runFailoverAgentLoop({
+  providers = [],
+  callProvider,
+  messages = [],
+  metaCtx = {},
+  maxSteps = 6,
+  onStep = null,
+  onProviderFailover = null
+}) {
+  if (!providers.length) throw new Error('No hay proveedores configurados');
+  const history = [...messages];
+  const toolLog = [];
+  const providerErrors = [];
+
+  for (let step = 0; step < maxSteps; step++) {
+    let assistantText = '';
+    let succeeded = false;
+
+    for (let pIdx = 0; pIdx < providers.length; pIdx++) {
+      const prov = providers[pIdx];
+      const modelsToTry = Array.isArray(prov.freeModels) && prov.freeModels.length
+        ? prov.freeModels
+        : [prov.model].filter(Boolean);
+
+      for (const model of modelsToTry) {
+        try {
+          assistantText = await callProvider({ ...prov, model }, history, step);
+          succeeded = true;
+          break;
+        } catch (err) {
+          const cleanMsg = sanitizeSecretOutput(err?.message || String(err), prov.key || '');
+          providerErrors.push(`${prov.provider}/${model}: ${cleanMsg}`);
+          if (onProviderFailover) {
+            onProviderFailover({ provider: prov.provider, model, error: cleanMsg });
+          }
+          // Ante 403/429/402/404/timeout rota al siguiente modelo gratuito o al siguiente proveedor
+        }
+      }
+      if (succeeded) break;
+    }
+
+    if (!succeeded) {
+      throw new Error(`Failover agotado:\n${providerErrors.join('\n')}`);
+    }
+
+    const calls = parseMetaToolCalls(assistantText);
+    if (onStep) onStep({ step, assistantText, calls });
+    if (!calls.length) {
+      return { content: assistantText, toolLog, providerErrors, steps: step + 1 };
+    }
+
+    const observations = [];
+    for (const call of calls) {
+      const result = await dispatchMetaTool(call.name, call.args, metaCtx);
+      toolLog.push({ step, name: call.name, args: call.args, result });
+      observations.push(`Resultado de ${call.name}:\n${JSON.stringify(result)}`);
+    }
+
+    history.push({ role: 'assistant', content: assistantText });
+    history.push({ role: 'user', content: `Observaciones de la Bóveda:\n${observations.join('\n\n')}` });
+  }
+
+  return {
+    content: history[history.length - 1]?.content || '',
+    toolLog,
+    providerErrors,
+    steps: maxSteps
+  };
+}

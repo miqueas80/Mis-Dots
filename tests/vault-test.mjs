@@ -1,0 +1,204 @@
+/**
+ * tests/vault-test.mjs — Verificación automatizada en Node.js (sin dependencias externas)
+ * Prueba:
+ *  1) Índice liviano en RAM sobre 2.500 ítems con búsqueda <= 15 ms
+ *  2) Cero saturación de contexto (exactamente 3 meta-herramientas en el prompt inicial)
+ *  3) Validación de argumentos + bloqueo por consequentialHint sin confirmación explícita
+ *  4) Transporte MCP Streamable HTTP (JSON-RPC 2.0 + SSE) y sanitización de secretos
+ *  5) Failover multi-proveedor ante 429/403/timeout sin romper el loop del agente
+ */
+
+import assert from 'node:assert/strict';
+import { VaultSearchIndex } from '../js/vault-search.js';
+import { executeConnector, sanitizeSecretOutput } from '../js/vault-executor.js';
+import {
+  VAULT_META_TOOLS,
+  buildVaultMetaPrompt,
+  parseMetaToolCalls,
+  runFailoverAgentLoop
+} from '../js/agent-loop.js';
+
+// 1. Búsqueda bajo demanda sobre 2.500 conectores/skills en <= 15 ms
+{
+  const idx = new VaultSearchIndex();
+  const records = [];
+  for (let i = 0; i < 2498; i++) {
+    records.push({
+      id: `conn-${i}`,
+      type: i % 5 === 0 ? 'skill' : 'connector',
+      name: `Integración empresarial #${i}`,
+      provider: `prov-${i % 20}`,
+      category: `cat-${i % 12}`,
+      tags: ['api', `tag${i % 50}`],
+      summary: `Conector de prueba número ${i} para automatización general.`
+    });
+  }
+  records.push({
+    id: 'stripe-refund-payment',
+    type: 'connector',
+    name: 'Stripe: Reembolsar pago',
+    provider: 'stripe',
+    category: 'pagos',
+    tags: ['stripe', 'reembolso', 'refund', 'pagos'],
+    summary: 'Emite un reembolso total o parcial en Stripe.',
+    consequentialHint: true
+  });
+  records.push({
+    id: 'skill-invoice-audit',
+    type: 'skill',
+    name: 'Auditoría de facturación mensual',
+    category: 'finanzas',
+    tags: ['facturas', 'auditoria', 'stripe'],
+    summary: 'Concilia cobros y reembolsos mensuales.'
+  });
+
+  idx.buildFromLightRecords(records);
+
+  const t0 = performance.now();
+  const hits = idx.searchLight({ query: 'reembolso stripe', type: 'connector', limit: 5 });
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(hits[0].id, 'stripe-refund-payment', 'Debe rankear primero el conector relevante');
+  assert.ok(elapsedMs <= 15, `La búsqueda debe ser <= 15 ms (fue ${elapsedMs.toFixed(2)} ms)`);
+  console.log(`✅ Test 1 OK: 2.500 ítems buscados en ${elapsedMs.toFixed(2)} ms`);
+}
+
+// 2. Cero saturación de contexto (solo 3 meta-herramientas)
+{
+  assert.equal(VAULT_META_TOOLS.length, 3);
+  const promptBlock = buildVaultMetaPrompt({ connectors: 2500, skills: 400 });
+  assert.ok(promptBlock.length < 700, `El bloque inicial debe ser ultra compacto (${promptBlock.length} chars)`);
+  assert.ok(promptBlock.includes('SEARCH_VAULT') && promptBlock.includes('LOAD_SKILL') && promptBlock.includes('EXECUTE_CONNECTOR'));
+  console.log(`✅ Test 2 OK: Prompt inicial compacto (${promptBlock.length} chars, 3 meta-herramientas)`);
+}
+
+// 3. Validación y puerta de confirmación en acciones consecuentes
+{
+  const sensitiveConnector = {
+    id: 'github-create-issue',
+    name: 'GitHub: Crear Issue',
+    transport: 'http',
+    endpoint: 'https://api.github.com/repos/{owner}/{repo}/issues',
+    method: 'POST',
+    authRef: 'github',
+    consequentialHint: true,
+    inputSchema: {
+      type: 'object',
+      properties: { owner: { type: 'string' }, repo: { type: 'string' }, title: { type: 'string' } },
+      required: ['owner', 'repo', 'title']
+    }
+  };
+
+  let fetchCalled = false;
+  const mockFetch = async () => { fetchCalled = true; return new Response('{}'); };
+
+  // 3a) Faltan parámetros -> error de validación antes de pedir confirmación
+  const bad = await executeConnector(
+    { connector_id: 'github-create-issue', args: { owner: 'miqueas80' }, confirmed: false },
+    { getConnector: async () => sensitiveConnector, fetchImpl: mockFetch }
+  );
+  assert.equal(bad.status, 'validation_error');
+  assert.equal(fetchCalled, false);
+
+  // 3b) Con parámetros válidos pero sin confirmar -> confirmation_required
+  const needConfirm = await executeConnector(
+    { connector_id: 'github-create-issue', args: { owner: 'miqueas80', repo: 'Mis-Dots', title: 'Bug' }, confirmed: false },
+    { getConnector: async () => sensitiveConnector, fetchImpl: mockFetch }
+  );
+  assert.equal(needConfirm.status, 'confirmation_required');
+  assert.equal(needConfirm.consequential, true);
+  assert.equal(fetchCalled, false);
+  console.log('✅ Test 3 OK: Validación y bloqueo por consequentialHint verificados');
+}
+
+// 4. Transporte MCP Streamable HTTP (JSON-RPC 2.0 + SSE) y sanitización de secretos
+{
+  const secretToken = 'sk-super-secret-token-99999';
+  const mcpConnector = {
+    id: 'crm:get-customer',
+    name: 'CRM Get Customer',
+    mcpToolName: 'get_customer',
+    transport: 'mcp-streamable',
+    endpoint: 'https://mcp.ejemplo.dev/mcp',
+    method: 'POST',
+    authRef: 'crm',
+    consequentialHint: false,
+    inputSchema: { type: 'object', properties: { customerId: { type: 'string' } }, required: ['customerId'] }
+  };
+
+  let capturedBody = null;
+  const mockFetch = async (_url, init) => {
+    capturedBody = JSON.parse(init.body);
+    assert.equal(init.headers.Authorization, `Bearer ${secretToken}`);
+    const sse = `data: {"jsonrpc":"2.0","id":"1","result":{"content":[{"type":"text","text":"Cliente OK (echo ${secretToken})"}]}}\n\n`;
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+
+  const res = await executeConnector(
+    { connector_id: 'crm:get-customer', args: { customerId: 'C-42' } },
+    {
+      getConnector: async () => mcpConnector,
+      getCredential: async () => ({ id: 'crm', scheme: 'bearer', token: secretToken }),
+      fetchImpl: mockFetch
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(capturedBody.jsonrpc, '2.0');
+  assert.equal(capturedBody.method, 'tools/call');
+  assert.equal(capturedBody.params.name, 'get_customer');
+  assert.equal(res.data.includes(secretToken), false, 'El token secreto nunca debe filtrarse en la salida');
+  assert.equal(sanitizeSecretOutput(`Bearer ${secretToken}`).includes(secretToken), false);
+  console.log('✅ Test 4 OK: Transporte MCP JSON-RPC 2.0 / SSE y sanitización de secretos verificados');
+}
+
+// 5. Failover multi-proveedor ante 429/403 sin romper el bucle agéntico
+{
+  const providers = [
+    { provider: 'openrouter', key: 'or-key-secret', freeModels: ['model-a:free', 'model-b:free'] },
+    { provider: 'gemini', key: 'gem-key-secret', freeModels: ['gemini-2.5-flash'] }
+  ];
+
+  const attempts = [];
+  let turn = 0;
+  const callProvider = async (prov) => {
+    attempts.push(`${prov.provider}/${prov.model}`);
+    if (prov.model === 'model-a:free') throw new Error('HTTP 429: Rate limit exceeded');
+    if (prov.model === 'model-b:free') throw new Error('HTTP 403: Forbidden');
+    turn++;
+    if (turn === 1) {
+      return 'Voy a cargar la skill [[LOAD_SKILL: {"skill_id":"skill-demo"}]]';
+    }
+    return 'Listo, procedimiento aplicado con éxito.';
+  };
+
+  const result = await runFailoverAgentLoop({
+    providers,
+    callProvider,
+    messages: [{ role: 'user', content: 'Aplica skill-demo' }],
+    metaCtx: {
+      getSkill: async id => ({
+        id,
+        title: 'Skill Demo',
+        description: 'Demo',
+        requiredConnectors: [],
+        steps: ['Paso 1'],
+        instructions: 'Ejecuta paso 1'
+      })
+    }
+  });
+
+  assert.deepEqual(attempts.slice(0, 3), [
+    'openrouter/model-a:free',
+    'openrouter/model-b:free',
+    'gemini/gemini-2.5-flash'
+  ]);
+  assert.equal(result.steps, 2);
+  assert.equal(result.toolLog.length, 1);
+  assert.equal(result.toolLog[0].name, 'load_skill');
+  assert.ok(result.content.includes('éxito'));
+  assert.equal(parseMetaToolCalls('[[SEARCH_VAULT: {"query":"clima"}]]').length, 1);
+  console.log('✅ Test 5 OK: Failover 429/403 + bucle agéntico de 2 pasos verificados');
+}
+
+console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');

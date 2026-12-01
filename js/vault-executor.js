@@ -1,0 +1,329 @@
+/**
+ * vault-executor.js — Ejecutor seguro de conectores bajo demanda.
+ * - Valida argumentos contra inputSchema
+ * - Exige confirmación explícita si consequentialHint === true
+ * - Resuelve credenciales desde credentials_vault sin exponer secretos
+ * - Soporta transportes: "http", "proxy" (Cloudflare Worker CORS) y "mcp-streamable" (JSON-RPC 2.0 / SSE)
+ */
+
+import { STORES, getRecord } from './vault-db.js';
+
+const MAX_RESPONSE_CHARS = 12000;
+
+export function sanitizeSecretOutput(text, secrets = []) {
+  let out = String(text ?? '');
+  for (const s of secrets) {
+    if (s && s.length > 5) out = out.split(s).join('***');
+  }
+  return out
+    .replace(/([?&](?:key|api_key|token|access_token)=)[^&\s]+/gi, '$1***')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1***');
+}
+
+export function validateArgsAgainstSchema(rawArgs, schema = {}) {
+  const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? { ...rawArgs } : {};
+  const errors = [];
+  const props = schema.properties || {};
+  const required = Array.isArray(schema.required) ? schema.required : [];
+
+  for (const [key, def] of Object.entries(props)) {
+    if (args[key] === undefined && def && def.default !== undefined) {
+      args[key] = def.default;
+    }
+  }
+
+  for (const reqKey of required) {
+    if (args[reqKey] === undefined || args[reqKey] === null || args[reqKey] === '') {
+      errors.push(`Falta el parámetro obligatorio "${reqKey}"`);
+    }
+  }
+
+  for (const [key, val] of Object.entries(args)) {
+    const def = props[key];
+    if (!def || !def.type || val === undefined || val === null) continue;
+    const expected = def.type;
+    if (expected === 'array' && !Array.isArray(val)) {
+      errors.push(`"${key}" debe ser un array`);
+    } else if (expected === 'number' && (typeof val !== 'number' || Number.isNaN(val))) {
+      const coerced = Number(val);
+      if (!Number.isNaN(coerced) && val !== '') args[key] = coerced;
+      else errors.push(`"${key}" debe ser numérico`);
+    } else if (expected === 'boolean' && typeof val !== 'boolean') {
+      errors.push(`"${key}" debe ser booleano`);
+    } else if (expected === 'object' && (typeof val !== 'object' || Array.isArray(val))) {
+      errors.push(`"${key}" debe ser un objeto JSON`);
+    } else if (expected === 'string' && typeof val !== 'string') {
+      args[key] = String(val);
+    }
+  }
+
+  return { ok: errors.length === 0, args, errors };
+}
+
+export function buildProxyRequestUrl(proxyBase, targetUrl) {
+  const clean = String(proxyBase || '').trim();
+  if (!clean) return targetUrl;
+  const enc = encodeURIComponent(targetUrl);
+  if (clean.includes('{url}')) return clean.replace(/\{url\}/g, enc);
+  if (/[?&]url=$/i.test(clean) || clean.endsWith('=')) return `${clean}${enc}`;
+  return `${clean.replace(/\/+$/, '')}/?url=${enc}`;
+}
+
+export function interpolateEndpoint(template, args) {
+  const usedKeys = new Set();
+  const url = String(template || '').replace(/\{([a-zA-Z0-9_.-]+)\}/g, (_, k) => {
+    usedKeys.add(k);
+    const v = args[k];
+    if (v === undefined || v === null) return '';
+    // Si la plantilla completa es "{url}", no codificar toda la URL
+    if (template.trim() === `{${k}}`) return String(v).trim();
+    return encodeURIComponent(String(v));
+  });
+  return { url, usedKeys };
+}
+
+function assertSafeHttpUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`URL de endpoint inválida: "${rawUrl}"`);
+  }
+  const isLocal = /^(localhost|127\.0\.0\.1)$/i.test(parsed.hostname);
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocal)) {
+    throw new Error(`Protocolo no permitido (${parsed.protocol}). Solo se permite HTTPS.`);
+  }
+  return parsed;
+}
+
+async function parseMcpStreamableResponse(res) {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/event-stream')) {
+    const raw = await res.text();
+    const events = [];
+    for (const block of raw.split(/\r?\n\r?\n/)) {
+      const data = block
+        .split(/\r?\n/)
+        .filter(l => l.startsWith('data:'))
+        .map(l => l.slice(5).trimStart())
+        .join('\n');
+      if (!data || data === '[DONE]') continue;
+      try { events.push(JSON.parse(data)); } catch {}
+    }
+    const lastResult = [...events].reverse().find(e => e.result || e.error);
+    if (lastResult?.error) throw new Error(lastResult.error.message || 'Error JSON-RPC MCP');
+    return lastResult?.result ?? events;
+  }
+  const json = await res.json();
+  if (json?.error) throw new Error(json.error.message || 'Error JSON-RPC MCP');
+  return json?.result ?? json;
+}
+
+/**
+ * Ejecuta un conector de la bóveda respetando validación, confirmación y transporte.
+ */
+export async function executeConnector(
+  { connector_id, args = {}, confirmed = false } = {},
+  {
+    getConnector = id => getRecord(STORES.CONNECTORS, id),
+    getCredential = id => getRecord(STORES.CREDENTIALS, id),
+    fetchImpl = (...a) => fetch(...a),
+    defaultProxyUrl = '',
+    onConfirm = null,
+    timeoutMs = 20000,
+    signal = null
+  } = {}
+) {
+  const id = String(connector_id || '').trim();
+  if (!id) {
+    return { ok: false, status: 'error', error: 'Falta connector_id' };
+  }
+
+  const connector = await getConnector(id);
+  if (!connector) {
+    return {
+      ok: false,
+      status: 'not_found',
+      error: `Conector "${id}" no encontrado en connectors_vault. Usa search_vault primero.`
+    };
+  }
+
+  const validation = validateArgsAgainstSchema(args, connector.inputSchema);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      status: 'validation_error',
+      connector_id: id,
+      errors: validation.errors
+    };
+  }
+  const cleanArgs = validation.args;
+
+  // Puerta de confirmación obligatoria para acciones sensibles / irreversibles
+  if (connector.consequentialHint && !confirmed) {
+    if (typeof onConfirm === 'function') {
+      const approved = await onConfirm({
+        connector_id: connector.id,
+        name: connector.name,
+        method: connector.method,
+        transport: connector.transport,
+        summary: connector.summary,
+        args: cleanArgs
+      });
+      if (!approved) {
+        return {
+          ok: false,
+          status: 'cancelled_by_user',
+          consequential: true,
+          connector_id: connector.id,
+          message: 'Acción cancelada por el usuario.'
+        };
+      }
+    } else {
+      return {
+        ok: false,
+        status: 'confirmation_required',
+        consequential: true,
+        connector_id: connector.id,
+        name: connector.name,
+        args: cleanArgs,
+        message: `El conector "${connector.name}" realiza una acción sensible/externa. Pedí confirmación explícita al usuario antes de reintentar con confirmed: true.`
+      };
+    }
+  }
+
+  // Resolver credenciales sin filtrar secretos
+  const secrets = [];
+  let cred = null;
+  if (connector.authRef) {
+    cred = await getCredential(connector.authRef);
+    if (!cred || !cred.token) {
+      return {
+        ok: false,
+        status: 'missing_credentials',
+        connector_id: connector.id,
+        authRef: connector.authRef,
+        error: `Falta configurar la credencial "${connector.authRef}" en credentials_vault.`
+      };
+    }
+    secrets.push(cred.token);
+  }
+
+  const { url: rawTargetUrl, usedKeys } = interpolateEndpoint(connector.endpoint, cleanArgs);
+  const parsedUrl = assertSafeHttpUrl(rawTargetUrl);
+
+  const headers = {
+    'Accept': connector.transport === 'mcp-streamable' ? 'application/json, text/event-stream' : 'application/json',
+    ...(connector.headers || {})
+  };
+
+  if (cred?.token) {
+    if (cred.scheme === 'query') {
+      parsedUrl.searchParams.set(cred.queryParam || 'api_key', cred.token);
+    } else if (cred.scheme === 'header') {
+      headers[cred.headerName || 'X-API-Key'] = cred.token;
+    } else if (cred.scheme === 'basic') {
+      headers['Authorization'] = `Basic ${cred.token}`;
+    } else {
+      headers['Authorization'] = `Bearer ${cred.token}`;
+    }
+  }
+
+  let bodyStr = undefined;
+  let method = connector.method || 'GET';
+
+  if (connector.transport === 'mcp-streamable') {
+    method = 'POST';
+    headers['Content-Type'] = 'application/json';
+    bodyStr = JSON.stringify({
+      jsonrpc: '2.0',
+      id: `misdots-${Date.now()}`,
+      method: 'tools/call',
+      params: {
+        name: connector.mcpToolName || connector.name,
+        arguments: cleanArgs
+      }
+    });
+  } else if (!['GET', 'HEAD'].includes(method)) {
+    headers['Content-Type'] = 'application/json';
+    const bodyPayload = {};
+    for (const [k, v] of Object.entries(cleanArgs)) {
+      if (!usedKeys.has(k)) bodyPayload[k] = v;
+    }
+    bodyStr = JSON.stringify(bodyPayload);
+  }
+
+  const proxyBase = cred?.proxyUrl || defaultProxyUrl || '';
+  const targetUrlStr = parsedUrl.toString();
+  const useProxyFirst = connector.transport === 'proxy' && Boolean(proxyBase);
+  const requestUrl = useProxyFirst ? buildProxyRequestUrl(proxyBase, targetUrlStr) : targetUrlStr;
+
+  const localController = new AbortController();
+  const timer = setTimeout(() => localController.abort(), timeoutMs);
+  const onParentAbort = () => localController.abort();
+  if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
+
+  const doFetch = async url => fetchImpl(url, {
+    method,
+    headers,
+    body: bodyStr,
+    signal: localController.signal
+  });
+
+  try {
+    let res;
+    try {
+      res = await doFetch(requestUrl);
+    } catch (netErr) {
+      if (netErr.name === 'AbortError') throw new Error(`Timeout o cancelación tras ${timeoutMs} ms`);
+      if (!useProxyFirst && proxyBase) {
+        res = await doFetch(buildProxyRequestUrl(proxyBase, targetUrlStr));
+      } else {
+        throw new Error(`Error de red/CORS al invocar "${connector.name}": ${netErr.message}`);
+      }
+    }
+
+    if (!res.ok) {
+      const errTxt = sanitizeSecretOutput((await res.text().catch(() => '')).slice(0, 400), secrets);
+      return {
+        ok: false,
+        status: 'http_error',
+        httpStatus: res.status,
+        connector_id: connector.id,
+        error: `HTTP ${res.status}${errTxt ? `: ${errTxt}` : ''}`
+      };
+    }
+
+    let data;
+    if (connector.transport === 'mcp-streamable') {
+      data = await parseMcpStreamableResponse(res);
+    } else {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      data = ct.includes('application/json') ? await res.json() : await res.text();
+    }
+
+    const serialized = typeof data === 'string' ? data : JSON.stringify(data);
+    const cleanOut = sanitizeSecretOutput(serialized, secrets);
+    const truncated = cleanOut.length > MAX_RESPONSE_CHARS
+      ? `${cleanOut.slice(0, MAX_RESPONSE_CHARS)}\n…[truncado para proteger memoria y tokens]`
+      : cleanOut;
+
+    return {
+      ok: true,
+      status: 'ok',
+      connector_id: connector.id,
+      transport: connector.transport,
+      data: truncated
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'error',
+      connector_id: connector.id,
+      error: sanitizeSecretOutput(err.message || 'Error ejecutando conector', secrets)
+    };
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onParentAbort);
+  }
+}
