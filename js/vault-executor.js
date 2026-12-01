@@ -192,21 +192,24 @@ export async function executeConnector(
     }
   }
 
-  // Resolver credenciales sin filtrar secretos
+  // Resolver credenciales antes de realizar llamadas http / proxy / mcp-streamable
   const secrets = [];
   let cred = null;
   if (connector.authRef) {
     cred = await getCredential(connector.authRef);
-    if (!cred || !cred.token) {
+    const tokenVal = String(cred?.token || '').trim();
+    if (!cred || !tokenVal) {
       return {
         ok: false,
-        status: 'missing_credentials',
-        connector_id: connector.id,
+        status: 'auth_required',
+        errorCode: 'auth_required',
         authRef: connector.authRef,
-        error: `Falta configurar la credencial "${connector.authRef}" en credentials_vault.`
+        connectorId: connector.id,
+        connectorName: connector.name,
+        message: `Falta configurar la credencial '${connector.authRef}' para usar ${connector.name}`
       };
     }
-    secrets.push(cred.token);
+    secrets.push(tokenVal);
   }
 
   const { url: rawTargetUrl, usedKeys } = interpolateEndpoint(connector.endpoint, cleanArgs);

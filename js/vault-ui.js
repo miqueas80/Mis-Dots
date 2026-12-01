@@ -20,13 +20,15 @@ import {
   importCatalogBatch
 } from './vault-db.js';
 import { vaultSearch } from './vault-search.js';
-import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool } from './agent-loop.js';
+import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool, formatMetaToolObservation } from './agent-loop.js';
 
 let cachedCounts = { connectors: 0, skills: 0, credentials: 0 };
 let activeTab = 'explore';
 let activeFilter = 'all';
 let modalEl = null;
 let confirmEl = null;
+let authBannerEl = null;
+let prefillCredentialAuthRef = '';
 let hydrationInProgress = false;
 
 function el(tag, attrs = {}, children = []) {
@@ -110,9 +112,60 @@ export async function runVaultMetaToolsFromReply(reply, { defaultProxyUrl = '', 
       signal,
       onConfirm: requestConsequentialConfirmation
     });
-    observations.push(`Resultado de ${call.name}:\n${JSON.stringify(res)}`);
+    if (call.name === 'execute_connector' && res?.errorCode === 'auth_required') {
+      showAuthRequiredBanner(res);
+    }
+    observations.push(formatMetaToolObservation(call.name, res));
   }
   return observations;
+}
+
+/**
+ * Abre la Bóveda directamente en la pestaña Credenciales con el authRef faltante precompletado.
+ */
+export async function openVaultCredentialsTab(authRef = '') {
+  prefillCredentialAuthRef = String(authRef || '').trim();
+  activeTab = 'credentials';
+  hideAuthRequiredBanner();
+  await openVaultModal();
+}
+
+function hideAuthRequiredBanner() {
+  if (authBannerEl) {
+    authBannerEl.remove();
+    authBannerEl = null;
+  }
+}
+
+function showAuthRequiredBanner(authResult) {
+  hideAuthRequiredBanner();
+  const authRef = String(authResult?.authRef || '').trim();
+  const connName = String(authResult?.connectorName || authResult?.connectorId || 'conector');
+
+  authBannerEl = el('div', {
+    role: 'alert',
+    className: 'fixed left-1/2 bottom-20 -translate-x-1/2 z-50 w-[92%] max-w-md px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-amber-500/50 shadow-2xl flex items-center justify-between gap-2.5 text-xs'
+  }, [
+    el('div', { className: 'min-w-0' }, [
+      el('div', { className: 'font-semibold text-amber-600 dark:text-amber-400 truncate', text: `🔑 Falta credencial: ${authRef}` }),
+      el('div', { className: 'text-[11px] text-slate-500 dark:text-slate-400 truncate', text: `Necesaria para ${connName}` })
+    ]),
+    el('div', { className: 'flex items-center gap-1.5 flex-none' }, [
+      el('button', {
+        type: 'button',
+        className: 'px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px] whitespace-nowrap',
+        text: 'Cargar token',
+        onClick: () => openVaultCredentialsTab(authRef)
+      }),
+      el('button', {
+        type: 'button',
+        className: 'p-1 rounded-lg text-slate-400 hover:text-slate-600',
+        text: '✕',
+        onClick: () => hideAuthRequiredBanner()
+      })
+    ])
+  ]);
+  document.body.appendChild(authBannerEl);
 }
 
 /**
@@ -430,6 +483,7 @@ function renderImportTab(container) {
 async function renderCredentialsTab(container) {
   const idInput = el('input', {
     type: 'text',
+    value: prefillCredentialAuthRef || '',
     placeholder: 'ID de referencia (ej: github, notion, mcp-crm)',
     className: 'w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono'
   });
@@ -451,6 +505,14 @@ async function renderCredentialsTab(container) {
     className: 'w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono'
   });
 
+  if (prefillCredentialAuthRef) {
+    container.appendChild(el('div', {
+      className: 'px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px]',
+      text: `Pegá tu token para "${prefillCredentialAuthRef}", guardalo y volvé a intentar la acción en el chat.`
+    }));
+    queueMicrotask(() => tokenInput.focus());
+  }
+
   const listBox = el('div', { className: 'space-y-1.5 pt-2' });
 
   const saveBtn = el('button', {
@@ -466,6 +528,8 @@ async function renderCredentialsTab(container) {
       });
       if (!cred || !cred.token) return;
       await putRecord(STORES.CREDENTIALS, cred);
+      prefillCredentialAuthRef = '';
+      hideAuthRequiredBanner();
       cachedCounts = await getVaultCounts();
       renderVaultModal();
     }
@@ -511,6 +575,7 @@ async function renderCredentialsTab(container) {
 window.MisDotsVault = {
   init: initVaultSystem,
   openModal: openVaultModal,
+  openCredentials: openVaultCredentialsTab,
   getCounts: getCachedVaultCounts,
   getPromptBlock: getVaultPromptBlock,
   runMetaTools: runVaultMetaToolsFromReply

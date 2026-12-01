@@ -146,6 +146,22 @@ export async function dispatchMetaTool(name, args = {}, ctx = {}) {
 }
 
 /**
+ * Formatea la observación devuelta al modelo tras ejecutar una meta-herramienta.
+ * Maneja de forma explícita `auth_required` para evitar que el modelo alucine que el servicio está caído.
+ */
+export function formatMetaToolObservation(name, result) {
+  if (name === 'execute_connector' && result && result.errorCode === 'auth_required') {
+    return [
+      `[AUTH_REQUIRED] ${result.message}`,
+      `El conector "${result.connectorName}" (${result.connectorId}) NO está caído ni inaccesible; simplemente falta cargar la credencial "${result.authRef}" en credentials_vault.`,
+      `Instrucción para tu respuesta: informá claramente al usuario que falta configurar el token para "${result.authRef}" en Herramientas -> Bóveda Conectores & Skills -> pestaña Credenciales (con el botón rápido en pantalla) y luego reintentar. NO digas que el servicio está caído ni inventes errores de red.`,
+      `Detalle JSON: ${JSON.stringify(result)}`
+    ].join('\n');
+  }
+  return `Resultado de ${name}:\n${JSON.stringify(result)}`;
+}
+
+/**
  * Bucle agéntico con failover multi-proveedor y rotación ante 403/429/timeout sin romper el turno.
  */
 export async function runFailoverAgentLoop({
@@ -203,7 +219,7 @@ export async function runFailoverAgentLoop({
     for (const call of calls) {
       const result = await dispatchMetaTool(call.name, call.args, metaCtx);
       toolLog.push({ step, name: call.name, args: call.args, result });
-      observations.push(`Resultado de ${call.name}:\n${JSON.stringify(result)}`);
+      observations.push(formatMetaToolObservation(call.name, result));
     }
 
     history.push({ role: 'assistant', content: assistantText });

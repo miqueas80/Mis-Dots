@@ -18,6 +18,7 @@ import {
   VAULT_META_TOOLS,
   buildVaultMetaPrompt,
   parseMetaToolCalls,
+  formatMetaToolObservation,
   runFailoverAgentLoop
 } from '../js/agent-loop.js';
 
@@ -239,6 +240,47 @@ import {
   assert.equal(jinaHits[0].id, 'jina-reader-fetch');
   assert.ok(avgMs <= 15, `Promedio de búsqueda sobre ${allLight.length} ítems debe ser <= 15 ms (fue ${avgMs.toFixed(2)} ms)`);
   console.log(`✅ Test 6 OK: Catálogo nativo real (${allLight.length} ítems) verificado — latencia promedio ${avgMs.toFixed(2)} ms`);
+}
+
+// 7. Flujo explícito de credencial faltante (auth_required) sin llamadas de red
+{
+  const authConnector = {
+    id: 'notion-search-pages',
+    name: 'Notion: Buscar páginas y bases de datos',
+    transport: 'proxy',
+    endpoint: 'https://api.notion.com/v1/search',
+    method: 'POST',
+    authRef: 'notion',
+    consequentialHint: false,
+    inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
+  };
+
+  let networkCalled = false;
+  const mockFetch = async () => { networkCalled = true; return new Response('{}'); };
+
+  const missingRes = await executeConnector(
+    { connector_id: 'notion-search-pages', args: { query: 'roadmap' } },
+    { getConnector: async () => authConnector, getCredential: async () => undefined, fetchImpl: mockFetch }
+  );
+  assert.equal(networkCalled, false, 'No debe disparar llamadas de red si falta la credencial');
+  assert.equal(missingRes.ok, false);
+  assert.equal(missingRes.errorCode, 'auth_required');
+  assert.equal(missingRes.authRef, 'notion');
+  assert.equal(missingRes.connectorId, 'notion-search-pages');
+  assert.equal(missingRes.connectorName, 'Notion: Buscar páginas y bases de datos');
+  assert.equal(missingRes.message, "Falta configurar la credencial 'notion' para usar Notion: Buscar páginas y bases de datos");
+
+  // También con token vacío / solo espacios
+  const emptyRes = await executeConnector(
+    { connector_id: 'notion-search-pages', args: { query: 'roadmap' } },
+    { getConnector: async () => authConnector, getCredential: async () => ({ id: 'notion', token: '   ' }), fetchImpl: mockFetch }
+  );
+  assert.equal(emptyRes.errorCode, 'auth_required');
+  assert.equal(networkCalled, false);
+
+  const obs = formatMetaToolObservation('execute_connector', missingRes);
+  assert.ok(obs.includes('[AUTH_REQUIRED]') && obs.includes('notion') && obs.includes('NO está caído'));
+  console.log('✅ Test 7 OK: Flujo auth_required sin llamadas de red e instrucción clara al modelo verificados');
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');
