@@ -260,11 +260,6 @@
           </button>
 
           <div id="toolsDropdown" class="hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
-            <button type="button" onclick="closeToolsMenu(); openConnectorsModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
-              <span class="flex items-center gap-2 font-medium"><span>🔗</span> Conectores (Google, GitHub, Notion)</span>
-              <span id="connectorsBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-500">0</span>
-            </button>
-
             <button type="button" onclick="closeToolsMenu(); window.MisDotsVault && window.MisDotsVault.openModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
               <span class="flex items-center gap-2 font-medium"><span>🧰</span> Bóveda Conectores & Skills</span>
               <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 font-semibold">Lazy</span>
@@ -511,72 +506,7 @@
   </div>
 </dialog>
 
-<!-- MODAL 2: CONECTORES -->
-<dialog id="connectorsModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
-  <div class="p-5 space-y-4">
-    <div class="flex items-center justify-between">
-      <h2 class="text-base font-bold">Conectores de Aplicaciones</h2>
-      <button onclick="document.getElementById('connectorsModal').close()" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
-    </div>
-
-    <div class="space-y-3 text-xs">
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold flex items-center gap-1.5">🌐 Google Workspace</span>
-          <span id="googleWsStatusTag" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500">Desconectado</span>
-        </div>
-        <input id="connGoogleClientId" type="text" placeholder="Google OAuth Client ID (xxxx.apps.googleusercontent.com)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-        <div class="flex items-center justify-between gap-2">
-          <button type="button" onclick="connectGoogleWorkspace()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center gap-1.5">
-            <span>Iniciar sesión con Google</span>
-          </button>
-          <button type="button" id="btnDisconnectGoogle" onclick="disconnectGoogleWorkspace()" class="hidden px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-500">Desconectar</button>
-        </div>
-      </div>
-
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold flex items-center gap-1.5">🐙 GitHub (Repositorios e Issues)</span>
-          <span id="ghStatusTag" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500">Inactivo</span>
-        </div>
-        <input id="connGhToken" type="password" placeholder="Personal Access Token (ghp_...)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-        <input id="connGhDefaultRepo" type="text" placeholder="Repo por defecto (ej: usuario/mi-proyecto)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-      </div>
-
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="font-bold flex items-center gap-1.5">📝 Notion</span>
-          <span id="notionStatusTag" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500">Inactivo</span>
-        </div>
-        <input id="connNotionToken" type="password" placeholder="Internal Integration Secret (ntn_...)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-        <input id="connNotionPageId" type="text" placeholder="ID de Página Padre por defecto (opcional)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-      </div>
-
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
-        <div class="font-bold">⚡ Webhooks (Slack, Discord, n8n, Make)</div>
-        <div class="flex gap-1.5">
-          <input id="whName" type="text" placeholder="Nombre" class="w-1/3 rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
-          <input id="whUrl" type="url" placeholder="https://hooks..." class="flex-1 rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
-          <button type="button" onclick="addWebhookConnector()" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold">+</button>
-        </div>
-        <div id="webhooksList" class="space-y-1"></div>
-      </div>
-
-      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
-        <div class="font-bold">🔌 API REST Personalizada</div>
-        <input id="connApiBase" type="url" placeholder="URL Base (ej: https://api.midominio.com/v1)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-        <input id="connApiBearer" type="password" placeholder="Bearer Token (opcional)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 font-mono">
-      </div>
-    </div>
-
-    <div class="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-      <button type="button" onclick="document.getElementById('connectorsModal').close()" class="px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700">Cancelar</button>
-      <button type="button" onclick="saveConnectorsModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500">Guardar conectores</button>
-    </div>
-  </div>
-</dialog>
-
-<!-- MODAL 3: MEMORIA PERSISTENTE Y CONOCIMIENTO -->
+<!-- MODAL 2: MEMORIA PERSISTENTE Y CONOCIMIENTO -->
 <dialog id="memoryModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
   <div class="p-5 space-y-4">
     <div class="flex items-center justify-between">
@@ -1350,16 +1280,6 @@
     $('memoryBadge').textContent = memCount;
     $('memoryBadge').classList.toggle('hidden', memCount === 0);
 
-    const activeConns = [
-      state.connectors.googleToken,
-      state.connectors.ghToken,
-      state.connectors.notionToken,
-      state.connectors.apiBase,
-      ...(state.connectors.webhooks || [])
-    ].filter(Boolean).length;
-    $('connectorsBadge').textContent = activeConns;
-    $('connectorsBadge').classList.toggle('hidden', activeConns === 0);
-
     const schedCount = (state.schedules || []).length;
     $('scheduleBadge').textContent = schedCount;
     $('scheduleBadge').classList.toggle('hidden', schedCount === 0);
@@ -1609,9 +1529,6 @@ Herramientas disponibles (invocalas con etiquetas exactas cuando necesites actua
 - Delegar subtarea a otro Dot: [[ASK_DOT: NombreDot | Instrucción]]
 - Trazar plan autónomo: [[TASK_PLAN: paso 1 | paso 2 | paso 3]]
 ${localDirHandle || virtualFolderFiles.size ? '- Carpeta PC conectada: [[FS_LIST]], [[FS_READ: archivo]], [[FS_WRITE: archivo | contenido]]' : ''}
-${state.connectors.ghToken ? '- GitHub conectado: [[GH_LIST_REPOS]], [[GH_READ_FILE: owner/repo/ruta]], [[GH_CREATE_ISSUE: owner/repo | Título | Cuerpo]]' : ''}
-${state.connectors.notionToken ? '- Notion conectado: [[NOTION_SEARCH: consulta]], [[NOTION_CREATE_PAGE: parent_id | Título | Contenido]]' : ''}
-${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: consulta]], [[GMAIL_SEND: destino | asunto | cuerpo]], [[GDRIVE_SEARCH: consulta]], [[GDOCS_CREATE: Título | Contenido]], [[GCAL_LIST]], [[GCAL_CREATE: Título | ISO_inicio | ISO_fin | Descripción]]' : ''}
 ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   }
 
@@ -1798,52 +1715,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 
       const results = await Promise.all(askTasks);
       results.filter(Boolean).forEach(r => observations.push(r));
-    }
-
-    if (state.connectors.ghToken) {
-      if (/\[\[GH_LIST_REPOS\]\]/.test(text)) {
-        reply.tools.push('GitHub: Repositorios');
-        try {
-          const r = await fetch('https://api.github.com/user/repos?per_page=15&sort=updated', {
-            headers: { Authorization: `Bearer ${state.connectors.ghToken}` }
-          });
-          const data = await r.json();
-          observations.push(`Repositorios GitHub:\n${Array.isArray(data) ? data.map(x => `- ${x.full_name}`).join('\n') : JSON.stringify(data)}`);
-        } catch (e) { observations.push(`Error GitHub: ${e.message}`); }
-      }
-      for (const m of text.matchAll(/\[\[GH_CREATE_ISSUE:\s*([^|\]]+)\|\s*([^|\]]+)\|\s*([^\]]+)\]\]/g)) {
-        reply.tools.push('GitHub: Creando Issue');
-        try {
-          const r = await fetch(`https://api.github.com/repos/${m[1].trim()}/issues`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${state.connectors.ghToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: m[2].trim(), body: m[3].trim() })
-          });
-          const data = await r.json();
-          observations.push(`Issue creado en GitHub: ${data.html_url || JSON.stringify(data)}`);
-        } catch (e) { observations.push(`Error creando issue: ${e.message}`); }
-      }
-    }
-
-    if (state.connectors.googleToken) {
-      const gHeaders = { Authorization: `Bearer ${state.connectors.googleToken}`, 'Content-Type': 'application/json' };
-      for (const m of text.matchAll(/\[\[GMAIL_SEARCH:\s*([^\]]+)\]\]/g)) {
-        reply.tools.push('Gmail: Buscando');
-        try {
-          const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q=${encodeURIComponent(m[1].trim())}`, { headers: gHeaders });
-          const data = await r.json();
-          observations.push(`Resultados Gmail: ${JSON.stringify(data.messages || [])}`);
-        } catch (e) { observations.push(`Error Gmail: ${e.message}`); }
-      }
-      for (const m of text.matchAll(/\[\[GDRIVE_SEARCH:\s*([^\]]+)\]\]/g)) {
-        reply.tools.push('Google Drive: Buscando');
-        try {
-          const q = `name contains '${m[1].trim().replace(/'/g, "\\'")}' and trashed = false`;
-          const r = await fetch(`https://www.googleapis.com/drive/v3/files?pageSize=10&q=${encodeURIComponent(q)}`, { headers: gHeaders });
-          const data = await r.json();
-          observations.push(`Archivos en Drive: ${JSON.stringify(data.files || [])}`);
-        } catch (e) { observations.push(`Error Drive: ${e.message}`); }
-      }
     }
 
     if (window.MisDotsVault) {
@@ -3003,74 +2874,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     const dot = getActiveDot();
     state.knowledgeDocs[dot.id].splice(idx, 1);
     await persistState(); openMemoryModal(); renderHeader();
-  };
-
-  // Conectores
-  window.openConnectorsModal = () => {
-    const c = state.connectors;
-    $('connGoogleClientId').value = c.googleClientId || '';
-    $('connGhToken').value = c.ghToken || '';
-    $('connGhDefaultRepo').value = c.ghRepo || '';
-    $('connNotionToken').value = c.notionToken || '';
-    $('connNotionPageId').value = c.notionPageId || '';
-    $('connApiBase').value = c.apiBase || '';
-    $('connApiBearer').value = c.apiBearer || '';
-    $('googleWsStatusTag').textContent = c.googleToken ? 'Conectado' : 'Desconectado';
-    $('btnDisconnectGoogle').classList.toggle('hidden', !c.googleToken);
-    $('ghStatusTag').textContent = c.ghToken ? 'Activo' : 'Inactivo';
-    $('notionStatusTag').textContent = c.notionToken ? 'Activo' : 'Inactivo';
-    renderWebhooksList();
-    $('connectorsModal').showModal();
-  };
-  function renderWebhooksList() {
-    $('webhooksList').innerHTML = (state.connectors.webhooks || []).map((w, i) => `<div class="flex items-center justify-between px-2 py-1 rounded bg-white dark:bg-[#161b26]"><span>⚡ ${esc(w.name)}</span><button type="button" onclick="removeWebhook(${i})" class="text-rose-500">✕</button></div>`).join('');
-  }
-  window.addWebhookConnector = () => {
-    const name = $('whName').value.trim(), url = $('whUrl').value.trim();
-    if (!name || !url) return;
-    state.connectors.webhooks.push({ name, url });
-    $('whName').value = ''; $('whUrl').value = '';
-    renderWebhooksList();
-  };
-  window.removeWebhook = i => { state.connectors.webhooks.splice(i, 1); renderWebhooksList(); };
-  window.connectGoogleWorkspace = () => {
-    const clientId = $('connGoogleClientId').value.trim();
-    if (!clientId) { toast('Ingresá tu Google OAuth Client ID primero'); return; }
-    state.connectors.googleClientId = clientId;
-    if (!window.google?.accounts?.oauth2) { toast('Cargando SDK de Google, reintentá en un segundo'); return; }
-    const client = google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar',
-      callback: async resp => {
-        if (resp.access_token) {
-          state.connectors.googleToken = resp.access_token;
-          await persistState();
-          openConnectorsModal();
-          renderHeader();
-          toast('Google Workspace conectado');
-        }
-      }
-    });
-    client.requestAccessToken();
-  };
-  window.disconnectGoogleWorkspace = async () => {
-    state.connectors.googleToken = '';
-    await persistState();
-    openConnectorsModal();
-    renderHeader();
-  };
-  window.saveConnectorsModal = async () => {
-    state.connectors.googleClientId = $('connGoogleClientId').value.trim();
-    state.connectors.ghToken = $('connGhToken').value.trim();
-    state.connectors.ghRepo = $('connGhDefaultRepo').value.trim();
-    state.connectors.notionToken = $('connNotionToken').value.trim();
-    state.connectors.notionPageId = $('connNotionPageId').value.trim();
-    state.connectors.apiBase = $('connApiBase').value.trim();
-    state.connectors.apiBearer = $('connApiBearer').value.trim();
-    await persistState();
-    renderHeader();
-    $('connectorsModal').close();
-    toast('Conectores guardados');
   };
 
   // Rutinas Autónomas
