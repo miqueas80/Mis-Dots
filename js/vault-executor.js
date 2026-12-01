@@ -158,9 +158,36 @@ export async function executeConnector(
     };
   }
   const cleanArgs = validation.args;
+  const isNotionCreatePage = connector.id === 'notion_create_page' || connector.id === 'notion-create-page';
+  let resolvedNotionParentId = '';
+
+  if (isNotionCreatePage) {
+    resolvedNotionParentId = String(cleanArgs.parent_page_id || '').trim();
+    if (!resolvedNotionParentId) {
+      const parentCred = await getCredential('notion_default_parent_id');
+      resolvedNotionParentId = String(parentCred?.token || '').trim();
+    }
+    if (!resolvedNotionParentId) {
+      return {
+        ok: false,
+        status: 'missing_parent',
+        errorCode: 'missing_parent',
+        connectorId: connector.id,
+        message: 'No se especificó parent_page_id ni hay notion_default_parent_id configurado. Ejecuta primero notion_search_pages para obtener una página destino.'
+      };
+    }
+    cleanArgs.parent_page_id = resolvedNotionParentId;
+  }
 
   // Puerta de confirmación obligatoria para acciones sensibles / irreversibles
   if (connector.consequentialHint && !confirmed) {
+    const confirmArgs = isNotionCreatePage
+      ? {
+          title: cleanArgs.title,
+          parent_page_id: resolvedNotionParentId,
+          content: cleanArgs.content ? `${String(cleanArgs.content).slice(0, 200)}${String(cleanArgs.content).length > 200 ? '…' : ''}` : ''
+        }
+      : cleanArgs;
     if (typeof onConfirm === 'function') {
       const approved = await onConfirm({
         connector_id: connector.id,
@@ -168,7 +195,7 @@ export async function executeConnector(
         method: connector.method,
         transport: connector.transport,
         summary: connector.summary,
-        args: cleanArgs
+        args: confirmArgs
       });
       if (!approved) {
         return {
@@ -186,7 +213,7 @@ export async function executeConnector(
         consequential: true,
         connector_id: connector.id,
         name: connector.name,
-        args: cleanArgs,
+        args: confirmArgs,
         message: `El conector "${connector.name}" realiza una acción sensible/externa. Pedí confirmación explícita al usuario antes de reintentar con confirmed: true.`
       };
     }
@@ -250,6 +277,25 @@ export async function executeConnector(
         arguments: toolArgs
       }
     });
+  } else if (isNotionCreatePage) {
+    headers['Content-Type'] = 'application/json';
+    const contentText = String(cleanArgs.content || '').trim();
+    const notionPayload = {
+      parent: { page_id: resolvedNotionParentId },
+      properties: {
+        title: [{ text: { content: String(cleanArgs.title) } }]
+      },
+      children: contentText
+        ? [{
+            object: 'block',
+            type: 'paragraph',
+            paragraph: {
+              rich_text: [{ type: 'text', text: { content: contentText } }]
+            }
+          }]
+        : []
+    };
+    bodyStr = JSON.stringify(notionPayload);
   } else if (!['GET', 'HEAD'].includes(method)) {
     headers['Content-Type'] = 'application/json';
     const bodyPayload = {};

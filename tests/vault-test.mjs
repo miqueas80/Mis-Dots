@@ -209,7 +209,7 @@ import {
 {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/manifest.json'), 'utf8'));
-  assert.equal(manifest.version, '1.0.0');
+  assert.equal(manifest.version, '1.1.0');
   assert.equal(manifest.packs.length, 3);
 
   const allLight = [];
@@ -281,6 +281,66 @@ import {
   const obs = formatMetaToolObservation('execute_connector', missingRes);
   assert.ok(obs.includes('[AUTH_REQUIRED]') && obs.includes('notion') && obs.includes('NO está caído'));
   console.log('✅ Test 7 OK: Flujo auth_required sin llamadas de red e instrucción clara al modelo verificados');
+}
+
+// 8. notion_create_page plano -> missing_parent + transformación oficial de Notion API + skill_executive_brief_to_notion
+{
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const core = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/core-connectors.json'), 'utf8'));
+  const skillsPack = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/skills-pack.json'), 'utf8'));
+  const notionCreate = core.connectors.find(c => c.id === 'notion_create_page');
+  const notionSkill = skillsPack.skills.find(s => s.id === 'skill_executive_brief_to_notion');
+
+  assert.ok(notionCreate, 'Debe existir notion_create_page en core-connectors.json');
+  assert.deepEqual(notionCreate.inputSchema.required, ['title']);
+  assert.equal(notionCreate.consequentialHint, true);
+  assert.ok(notionSkill && notionSkill.requiredConnectors.includes('notion_search_pages'));
+
+  let fetchCount = 0;
+  let capturedBody = null;
+  const mockFetch = async (_url, init) => {
+    fetchCount++;
+    capturedBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ id: 'page-new-1', object: 'page' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  };
+
+  // 8a) Sin parent_page_id ni notion_default_parent_id -> missing_parent
+  const noParent = await executeConnector(
+    { connector_id: 'notion_create_page', args: { title: 'Resumen Q4', content: 'Puntos clave' }, confirmed: true },
+    {
+      getConnector: async () => notionCreate,
+      getCredential: async id => (id === 'notion' ? { id: 'notion', token: 'secret_notion_123' } : undefined),
+      fetchImpl: mockFetch
+    }
+  );
+  assert.equal(noParent.ok, false);
+  assert.equal(noParent.errorCode, 'missing_parent');
+  assert.equal(fetchCount, 0);
+
+  // 8b) Con notion_default_parent_id en credentials_vault -> transforma al formato oficial de Notion API
+  const okRes = await executeConnector(
+    { connector_id: 'notion_create_page', args: { title: 'Resumen Q4', content: 'Crecimiento 25%' }, confirmed: true },
+    {
+      getConnector: async () => notionCreate,
+      getCredential: async id => {
+        if (id === 'notion') return { id: 'notion', token: 'secret_notion_123' };
+        if (id === 'notion_default_parent_id') return { id: 'notion_default_parent_id', token: 'page-parent-abc' };
+        return undefined;
+      },
+      fetchImpl: mockFetch
+    }
+  );
+  assert.equal(okRes.ok, true);
+  assert.equal(fetchCount, 1);
+  assert.equal(capturedBody.parent.page_id, 'page-parent-abc');
+  assert.equal(capturedBody.properties.title[0].text.content, 'Resumen Q4');
+  assert.equal(capturedBody.children[0].object, 'block');
+  assert.equal(capturedBody.children[0].type, 'paragraph');
+  assert.equal(capturedBody.children[0].paragraph.rich_text[0].text.content, 'Crecimiento 25%');
+  console.log('✅ Test 8 OK: notion_create_page plano, missing_parent, transformación Notion API y skill verificados');
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');

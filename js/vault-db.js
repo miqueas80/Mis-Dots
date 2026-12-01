@@ -392,6 +392,50 @@ export const STARTER_CATALOG = {
       consequentialHint: false
     },
     {
+      id: 'notion_search_pages',
+      name: 'Notion: Buscar páginas y bases de datos',
+      provider: 'notion',
+      category: 'productividad',
+      summary: 'Busca páginas en tu workspace de Notion (usá query vacía "" para listar páginas destino disponibles).',
+      tags: ['notion', 'docs', 'notas', 'buscar', 'productividad'],
+      transport: 'proxy',
+      endpoint: 'https://api.notion.com/v1/search',
+      method: 'POST',
+      headers: { 'Notion-Version': '2022-06-28' },
+      authRef: 'notion',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Texto a buscar (o "" para listar páginas disponibles)', default: '' }
+        },
+        required: []
+      },
+      consequentialHint: false
+    },
+    {
+      id: 'notion_create_page',
+      name: 'Notion: Crear página',
+      provider: 'notion',
+      category: 'productividad',
+      summary: 'Crea una página en Notion con título y contenido plano (usa parent_page_id o notion_default_parent_id).',
+      tags: ['notion', 'crear', 'pagina', 'brief', 'notas', 'productividad'],
+      transport: 'proxy',
+      endpoint: 'https://api.notion.com/v1/pages',
+      method: 'POST',
+      headers: { 'Notion-Version': '2022-06-28' },
+      authRef: 'notion',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Título de la página' },
+          content: { type: 'string', description: 'Texto del cuerpo que se insertará como párrafo en Notion' },
+          parent_page_id: { type: 'string', description: 'ID de la página padre en Notion (opcional si hay notion_default_parent_id)' }
+        },
+        required: ['title']
+      },
+      consequentialHint: true
+    },
+    {
       id: 'webhook-post-event',
       name: 'Webhook: Enviar evento JSON',
       provider: 'webhook',
@@ -442,6 +486,21 @@ export const STARTER_CATALOG = {
         'Ejecutar wikipedia-summary sobre cada concepto clave',
         'Armar cuadro comparativo conciso',
         'Emitir recomendación final'
+      ]
+    },
+    {
+      id: 'skill_executive_brief_to_notion',
+      title: 'Guardar brief ejecutivo en Notion',
+      category: 'productividad',
+      description: 'Detecta automáticamente la página destino en Notion y guarda un brief ejecutivo limpio sin pedir IDs manuales.',
+      tags: ['notion', 'brief', 'guardar', 'resumen', 'pagina', 'productividad'],
+      triggers: ['guardar en notion', 'crear pagina en notion', 'brief a notion', 'subir a notion'],
+      requiredConnectors: ['notion_search_pages', 'notion_create_page'],
+      instructions: '1) Si el usuario pide guardar contenido o un brief en Notion sin dar un parent_page_id, ejecuta primero execute_connector con notion_search_pages y args { "query": "" } para listar las páginas disponibles en el workspace.\n2) Selecciona el ID de la página padre más adecuada (o usa notion_default_parent_id si ya está configurado).\n3) Invoca execute_connector con notion_create_page usando argumentos planos { "title": "...", "content": "...", "parent_page_id": "..." } (nunca armes objetos anidados parent/properties manualmente).',
+      steps: [
+        'Ejecutar notion_search_pages con query: "" si falta parent_page_id',
+        'Elegir la página padre adecuada del workspace',
+        'Crear la página con notion_create_page pasando title, content y parent_page_id'
       ]
     },
     {
