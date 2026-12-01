@@ -21,6 +21,7 @@ import {
 } from './vault-db.js';
 import { vaultSearch } from './vault-search.js';
 import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool, formatMetaToolObservation } from './agent-loop.js';
+import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF, GOOGLE_OAUTH_SCOPES } from './config.js';
 
 let cachedCounts = { connectors: 0, skills: 0, credentials: 0 };
 let activeTab = 'explore';
@@ -30,6 +31,69 @@ let confirmEl = null;
 let authBannerEl = null;
 let prefillCredentialAuthRef = '';
 let hydrationInProgress = false;
+let googleConnState = { connected: false, expired: false, expiresAt: 0 };
+
+async function refreshGoogleConnState() {
+  try {
+    const cred = await getRecord(STORES.CREDENTIALS, GOOGLE_OAUTH_AUTH_REF);
+    const hasToken = Boolean(cred && String(cred.token || '').trim());
+    const expiresAt = Number(cred?.expires_at || 0);
+    const expired = Boolean(hasToken && expiresAt && Date.now() >= expiresAt - 30000);
+    googleConnState = { connected: hasToken && !expired, expired, expiresAt };
+  } catch {
+    googleConnState = { connected: false, expired: false, expiresAt: 0 };
+  }
+  return googleConnState;
+}
+
+export function connectGoogleOAuth({ scopes = GOOGLE_OAUTH_SCOPES, prompt = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const oauth2 = typeof window !== 'undefined' ? window.google?.accounts?.oauth2 : null;
+    if (!oauth2 || typeof oauth2.initTokenClient !== 'function') {
+      const err = new Error('Google Identity Services aún está cargando. Verificá tu conexión y reintentá.');
+      reject(err);
+      return;
+    }
+    const client = oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: scopes || GOOGLE_OAUTH_SCOPES,
+      callback: async resp => {
+        if (resp?.error || !resp?.access_token) {
+          reject(new Error(resp?.error_description || resp?.error || 'Autorización de Google cancelada'));
+          return;
+        }
+        const expiresAt = Date.now() + Number(resp.expires_in || 3600) * 1000;
+        const record = normalizeCredential({
+          id: GOOGLE_OAUTH_AUTH_REF,
+          label: 'Google OAuth (Classroom, Drive, Calendar)',
+          scheme: 'bearer',
+          token: resp.access_token,
+          expires_at: expiresAt
+        });
+        await putRecord(STORES.CREDENTIALS, record);
+        await refreshGoogleConnState();
+        cachedCounts = await getVaultCounts();
+        hideAuthRequiredBanner();
+        if (modalEl && modalEl.open) renderVaultModal();
+        resolve({ ok: true, expires_at: expiresAt });
+      }
+    });
+    client.requestAccessToken(prompt ? { prompt } : {});
+  });
+}
+
+export async function disconnectGoogleOAuth() {
+  try {
+    const cred = await getRecord(STORES.CREDENTIALS, GOOGLE_OAUTH_AUTH_REF);
+    if (cred?.token && window.google?.accounts?.oauth2?.revoke) {
+      window.google.accounts.oauth2.revoke(cred.token, () => {});
+    }
+  } catch {}
+  await deleteRecord(STORES.CREDENTIALS, GOOGLE_OAUTH_AUTH_REF);
+  await refreshGoogleConnState();
+  cachedCounts = await getVaultCounts();
+  if (modalEl && modalEl.open) renderVaultModal();
+}
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -76,6 +140,7 @@ export async function initVaultSystem() {
   // Arranque inmediato con lo que ya existe en IndexedDB (o starter mínimo) sin bloquear la UI
   await ensureStarterCatalog();
   await vaultSearch.rebuildFromDB();
+  await refreshGoogleConnState();
   cachedCounts = await getVaultCounts();
   ensureModalsMounted();
   // Auto-hidratación del catálogo nativo (5.200+ ítems) en segundo plano sin frenar el primer render
@@ -141,22 +206,46 @@ function showAuthRequiredBanner(authResult) {
   hideAuthRequiredBanner();
   const authRef = String(authResult?.authRef || '').trim();
   const connName = String(authResult?.connectorName || authResult?.connectorId || 'conector');
+  const isGoogle = authResult?.authFlow === 'google-oauth' || authRef === GOOGLE_OAUTH_AUTH_REF;
+
+  const statusText = el('div', {
+    className: 'text-[11px] text-slate-500 dark:text-slate-400 truncate',
+    text: isGoogle ? `Autorizá tu cuenta para ${connName}` : `Necesaria para ${connName}`
+  });
+
+  const actionBtn = el('button', {
+    type: 'button',
+    className: isGoogle
+      ? 'px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] whitespace-nowrap'
+      : 'px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px] whitespace-nowrap',
+    text: isGoogle ? 'Conectar con Google' : 'Cargar token',
+    onClick: async () => {
+      if (isGoogle) {
+        statusText.textContent = 'Abriendo pasarela de Google…';
+        try {
+          await connectGoogleOAuth({ prompt: 'consent' });
+        } catch (err) {
+          statusText.textContent = err.message;
+        }
+      } else {
+        openVaultCredentialsTab(authRef);
+      }
+    }
+  });
 
   authBannerEl = el('div', {
     role: 'alert',
     className: 'fixed left-1/2 bottom-20 -translate-x-1/2 z-50 w-[92%] max-w-md px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-amber-500/50 shadow-2xl flex items-center justify-between gap-2.5 text-xs'
   }, [
     el('div', { className: 'min-w-0' }, [
-      el('div', { className: 'font-semibold text-amber-600 dark:text-amber-400 truncate', text: `🔑 Falta credencial: ${authRef}` }),
-      el('div', { className: 'text-[11px] text-slate-500 dark:text-slate-400 truncate', text: `Necesaria para ${connName}` })
+      el('div', {
+        className: 'font-semibold text-amber-600 dark:text-amber-400 truncate',
+        text: isGoogle ? '🔐 Conectar cuenta de Google' : `🔑 Falta credencial: ${authRef}`
+      }),
+      statusText
     ]),
     el('div', { className: 'flex items-center gap-1.5 flex-none' }, [
-      el('button', {
-        type: 'button',
-        className: 'px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px] whitespace-nowrap',
-        text: 'Cargar token',
-        onClick: () => openVaultCredentialsTab(authRef)
-      }),
+      actionBtn,
       el('button', {
         type: 'button',
         className: 'p-1 rounded-lg text-slate-400 hover:text-slate-600',
@@ -245,6 +334,7 @@ function ensureModalsMounted() {
 export async function openVaultModal() {
   ensureModalsMounted();
   if (!vaultSearch.ready) await vaultSearch.rebuildFromDB();
+  await refreshGoogleConnState();
   cachedCounts = await getVaultCounts();
   renderVaultModal();
   if (!modalEl.open) modalEl.showModal();
@@ -332,6 +422,29 @@ function renderExploreTab(container) {
     }
 
     for (const item of hits) {
+      const isGoogleOAuth = item.type === 'connector' && (item.authFlow === 'google-oauth' || item.authRef === GOOGLE_OAUTH_AUTH_REF);
+      const googleBadge = isGoogleOAuth
+        ? (googleConnState.connected
+          ? el('span', { className: 'px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-500', text: '● Conectado' })
+          : el('span', { className: 'px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-blue-500/15 text-blue-500', text: googleConnState.expired ? 'Sesión expirada' : 'Google OAuth' }))
+        : null;
+
+      const googleActionBtn = isGoogleOAuth
+        ? (googleConnState.connected
+          ? el('button', {
+              type: 'button',
+              className: 'px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] text-slate-500 hover:text-rose-500',
+              text: 'Desconectar',
+              onClick: () => disconnectGoogleOAuth()
+            })
+          : el('button', {
+              type: 'button',
+              className: 'px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[10px] whitespace-nowrap',
+              text: googleConnState.expired ? 'Renovar Google' : 'Conectar con Google',
+              onClick: () => connectGoogleOAuth({ prompt: googleConnState.expired ? 'consent' : '' }).catch(() => {})
+            }))
+        : null;
+
       const card = el('div', {
         className: 'p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2'
       }, [
@@ -344,6 +457,7 @@ function renderExploreTab(container) {
               text: item.type === 'skill' ? 'SKILL' : (item.transport || 'HTTP').toUpperCase()
             }),
             el('span', { className: 'font-semibold text-xs truncate', text: item.name }),
+            googleBadge,
             item.consequentialHint
               ? el('span', { className: 'px-1.5 py-0.5 rounded-md text-[10px] bg-amber-500/15 text-amber-500', text: '⚠️ Consecuente' })
               : null
@@ -352,6 +466,7 @@ function renderExploreTab(container) {
           el('div', { className: 'text-[10px] font-mono text-slate-400', text: `id: ${item.id}` })
         ]),
         el('div', { className: 'flex items-center gap-1 flex-none' }, [
+          googleActionBtn,
           el('button', {
             type: 'button',
             className: 'px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] hover:border-indigo-400',
@@ -481,6 +596,53 @@ function renderImportTab(container) {
 }
 
 async function renderCredentialsTab(container) {
+  await refreshGoogleConnState();
+  const googleStatusEl = el('div', {
+    className: 'text-[11px] text-slate-500 dark:text-slate-400',
+    text: googleConnState.connected
+      ? '● Conectado (Classroom, Drive y Calendar listos)'
+      : (googleConnState.expired ? '⚠️ Token expirado — renová con un clic' : 'Conectá tu cuenta sin copiar claves manuales')
+  });
+
+  const googleCard = el('div', {
+    className: 'p-3 rounded-xl bg-blue-500/8 border border-blue-500/30 flex items-center justify-between gap-2'
+  }, [
+    el('div', { className: 'min-w-0' }, [
+      el('div', { className: 'font-semibold text-xs', text: '🌐 Google (Classroom, Drive, Calendar)' }),
+      googleStatusEl
+    ]),
+    el('div', { className: 'flex items-center gap-1.5 flex-none' }, [
+      googleConnState.connected
+        ? el('button', {
+            type: 'button',
+            className: 'px-2.5 py-1.5 rounded-xl border border-blue-500/40 text-blue-600 dark:text-blue-300 text-[11px] font-medium',
+            text: 'Renovar',
+            onClick: async () => {
+              googleStatusEl.textContent = 'Renovando sesión…';
+              try { await connectGoogleOAuth({ prompt: 'consent' }); } catch (e) { googleStatusEl.textContent = e.message; }
+            }
+          })
+        : el('button', {
+            type: 'button',
+            className: 'px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold',
+            text: 'Conectar con Google',
+            onClick: async () => {
+              googleStatusEl.textContent = 'Abriendo pasarela de Google…';
+              try { await connectGoogleOAuth({ prompt: googleConnState.expired ? 'consent' : '' }); } catch (e) { googleStatusEl.textContent = e.message; }
+            }
+          }),
+      googleConnState.connected || googleConnState.expired
+        ? el('button', {
+            type: 'button',
+            className: 'px-2 py-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10 text-[11px]',
+            text: 'Desconectar',
+            onClick: () => disconnectGoogleOAuth()
+          })
+        : null
+    ])
+  ]);
+  container.appendChild(googleCard);
+
   const idInput = el('input', {
     type: 'text',
     value: prefillCredentialAuthRef || '',
@@ -576,6 +738,8 @@ window.MisDotsVault = {
   init: initVaultSystem,
   openModal: openVaultModal,
   openCredentials: openVaultCredentialsTab,
+  connectGoogle: connectGoogleOAuth,
+  disconnectGoogle: disconnectGoogleOAuth,
   getCounts: getCachedVaultCounts,
   getPromptBlock: getVaultPromptBlock,
   runMetaTools: runVaultMetaToolsFromReply

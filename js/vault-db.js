@@ -81,6 +81,8 @@ export function normalizeConnector(raw) {
     method,
     headers: raw.headers && typeof raw.headers === 'object' ? raw.headers : {},
     authRef: String(raw.authRef || '').trim(),
+    authFlow: String(raw.authFlow || '').trim(),
+    scopes: String(raw.scopes || '').trim(),
     inputSchema: raw.inputSchema && typeof raw.inputSchema === 'object'
       ? raw.inputSchema
       : { type: 'object', properties: {}, required: [] },
@@ -137,6 +139,7 @@ export function normalizeCredential(raw) {
     queryParam: String(raw.queryParam || 'api_key').trim(),
     token: String(raw.token || '').trim(),
     proxyUrl: String(raw.proxyUrl || '').trim(),
+    expires_at: raw.expires_at ? Number(raw.expires_at) : 0,
     updatedAt: Date.now()
   };
 }
@@ -193,6 +196,9 @@ export async function scanLightMetadata() {
         tags: v.tags || [],
         summary: v.summary || '',
         transport: v.transport,
+        authRef: v.authRef || '',
+        authFlow: v.authFlow || '',
+        scopes: v.scopes || '',
         consequentialHint: Boolean(v.consequentialHint)
       });
       cur.continue();
@@ -388,6 +394,90 @@ export const STARTER_CATALOG = {
           topic: { type: 'string', description: 'Título o tema a consultar' }
         },
         required: ['topic']
+      },
+      consequentialHint: false
+    },
+    {
+      id: 'google_classroom_courses',
+      name: 'Google Classroom — Listar Cursos',
+      provider: 'google',
+      category: 'educacion',
+      summary: 'Lista tus cursos activos en Google Classroom.',
+      tags: ['google', 'classroom', 'cursos', 'clases', 'educacion'],
+      transport: 'http',
+      endpoint: 'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE',
+      method: 'GET',
+      authFlow: 'google-oauth',
+      authRef: 'google_oauth_token',
+      scopes: 'https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+      inputSchema: { type: 'object', properties: {}, required: [] },
+      consequentialHint: false
+    },
+    {
+      id: 'google_classroom_coursework',
+      name: 'Google Classroom — Tareas de un Curso',
+      provider: 'google',
+      category: 'educacion',
+      summary: 'Lista las tareas y entregas de un curso de Google Classroom por courseId.',
+      tags: ['google', 'classroom', 'tareas', 'coursework', 'educacion'],
+      transport: 'http',
+      endpoint: 'https://classroom.googleapis.com/v1/courses/{courseId}/courseWork',
+      method: 'GET',
+      authFlow: 'google-oauth',
+      authRef: 'google_oauth_token',
+      scopes: 'https://www.googleapis.com/auth/classroom.courses.readonly https://www.googleapis.com/auth/classroom.coursework.me.readonly',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          courseId: { type: 'string', description: 'ID del curso obtenido con google_classroom_courses' }
+        },
+        required: ['courseId']
+      },
+      consequentialHint: false
+    },
+    {
+      id: 'google_drive_search',
+      name: 'Google Drive — Buscar Archivos',
+      provider: 'google',
+      category: 'productividad',
+      summary: 'Busca archivos en tu Google Drive (solo lectura).',
+      tags: ['google', 'drive', 'archivos', 'documentos', 'productividad'],
+      transport: 'http',
+      endpoint: 'https://www.googleapis.com/drive/v3/files?pageSize={pageSize}&fields=files(id,name,mimeType,modifiedTime,webViewLink)',
+      method: 'GET',
+      authFlow: 'google-oauth',
+      authRef: 'google_oauth_token',
+      scopes: 'https://www.googleapis.com/auth/drive.readonly',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          q: { type: 'string', description: 'Filtro opcional de Drive (ej. name contains \'informe\')', default: '' },
+          pageSize: { type: 'number', description: 'Cantidad máxima de resultados (1-50)', default: 15 }
+        },
+        required: []
+      },
+      consequentialHint: false
+    },
+    {
+      id: 'google_calendar_events',
+      name: 'Google Calendar — Próximos Eventos',
+      provider: 'google',
+      category: 'productividad',
+      summary: 'Consulta los próximos eventos de tu calendario principal de Google.',
+      tags: ['google', 'calendar', 'calendario', 'eventos', 'agenda', 'reuniones'],
+      transport: 'http',
+      endpoint: 'https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults={maxResults}&singleEvents=true&orderBy=startTime',
+      method: 'GET',
+      authFlow: 'google-oauth',
+      authRef: 'google_oauth_token',
+      scopes: 'https://www.googleapis.com/auth/calendar.readonly',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          maxResults: { type: 'number', description: 'Cantidad máxima de eventos (1-50)', default: 10 },
+          timeMin: { type: 'string', description: 'Fecha/hora ISO inicial (por defecto ahora)', default: '' }
+        },
+        required: []
       },
       consequentialHint: false
     },

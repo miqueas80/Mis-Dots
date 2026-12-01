@@ -7,6 +7,7 @@
  */
 
 import { STORES, getRecord } from './vault-db.js';
+import { GOOGLE_OAUTH_AUTH_REF } from './config.js';
 
 const MAX_RESPONSE_CHARS = 12000;
 
@@ -225,15 +226,20 @@ export async function executeConnector(
   if (connector.authRef) {
     cred = await getCredential(connector.authRef);
     const tokenVal = String(cred?.token || '').trim();
-    if (!cred || !tokenVal) {
+    const isExpired = Boolean(cred?.expires_at && Date.now() >= Number(cred.expires_at) - 30000);
+    if (!cred || !tokenVal || isExpired) {
+      const isGoogle = connector.authFlow === 'google-oauth' || connector.authRef === GOOGLE_OAUTH_AUTH_REF;
       return {
         ok: false,
         status: 'auth_required',
         errorCode: 'auth_required',
+        authFlow: connector.authFlow || (isGoogle ? 'google-oauth' : ''),
         authRef: connector.authRef,
         connectorId: connector.id,
         connectorName: connector.name,
-        message: `Falta configurar la credencial '${connector.authRef}' para usar ${connector.name}`
+        message: isExpired
+          ? `Tu sesión de '${connector.authRef}' expiró. Reconectá para usar ${connector.name}`
+          : `Falta configurar la credencial '${connector.authRef}' para usar ${connector.name}`
       };
     }
     secrets.push(tokenVal);
@@ -241,6 +247,15 @@ export async function executeConnector(
 
   const { url: rawTargetUrl, usedKeys } = interpolateEndpoint(connector.endpoint, cleanArgs);
   const parsedUrl = assertSafeHttpUrl(rawTargetUrl);
+
+  // Parámetros opcionales amigables para conectores Google
+  if (connector.id === 'google_drive_search' && cleanArgs.q && String(cleanArgs.q).trim()) {
+    parsedUrl.searchParams.set('q', String(cleanArgs.q).trim());
+  }
+  if (connector.id === 'google_calendar_events') {
+    const tMin = String(cleanArgs.timeMin || '').trim() || new Date().toISOString();
+    parsedUrl.searchParams.set('timeMin', tMin);
+  }
 
   const headers = {
     'Accept': connector.transport === 'mcp-streamable' ? 'application/json, text/event-stream' : 'application/json',
@@ -336,6 +351,19 @@ export async function executeConnector(
     }
 
     if (!res.ok) {
+      const isGoogleApi = parsedUrl.hostname.endsWith('.googleapis.com') || connector.authRef === GOOGLE_OAUTH_AUTH_REF || connector.authFlow === 'google-oauth';
+      if (res.status === 401 && isGoogleApi) {
+        return {
+          ok: false,
+          status: 'auth_required',
+          errorCode: 'auth_required',
+          authFlow: 'google-oauth',
+          authRef: connector.authRef || GOOGLE_OAUTH_AUTH_REF,
+          connectorId: connector.id,
+          connectorName: connector.name,
+          message: `Tu sesión de Google expiró (HTTP 401). Hacé clic en 'Conectar con Google' para renovar el acceso a ${connector.name}.`
+        };
+      }
       const errTxt = sanitizeSecretOutput((await res.text().catch(() => '')).slice(0, 400), secrets);
       return {
         ok: false,

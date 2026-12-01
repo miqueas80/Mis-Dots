@@ -47,6 +47,9 @@ export class VaultSearchIndex {
         tags: Array.isArray(r.tags) ? r.tags : [],
         summary: r.summary || r.description || '',
         transport: r.transport || '',
+        authRef: r.authRef || '',
+        authFlow: r.authFlow || '',
+        scopes: r.scopes || '',
         consequentialHint: Boolean(r.consequentialHint),
         _normName: normalizeText(r.name || r.title || r.id),
         _normId: normalizeText(r.id)
@@ -191,6 +194,9 @@ export class VaultSearchIndex {
       tags: e.tags,
       summary: e.summary,
       transport: e.transport,
+      authRef: e.authRef,
+      authFlow: e.authFlow,
+      scopes: e.scopes,
       consequentialHint: e.consequentialHint
     };
   }

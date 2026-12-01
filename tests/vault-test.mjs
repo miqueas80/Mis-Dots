@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VaultSearchIndex } from '../js/vault-search.js';
+import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF } from '../js/config.js';
 import { executeConnector, sanitizeSecretOutput } from '../js/vault-executor.js';
 import {
   VAULT_META_TOOLS,
@@ -209,7 +210,7 @@ import {
 {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/manifest.json'), 'utf8'));
-  assert.equal(manifest.version, '1.1.0');
+  assert.equal(manifest.version, '1.2.0');
   assert.equal(manifest.packs.length, 3);
 
   const allLight = [];
@@ -341,6 +342,73 @@ import {
   assert.equal(capturedBody.children[0].type, 'paragraph');
   assert.equal(capturedBody.children[0].paragraph.rich_text[0].text.content, 'Crecimiento 25%');
   console.log('✅ Test 8 OK: notion_create_page plano, missing_parent, transformación Notion API y skill verificados');
+}
+
+// 9. Google OAuth 2.0: conectores explícitos, Bearer hacia *.googleapis.com, expiración y 401 -> auth_required
+{
+  assert.equal(GOOGLE_CLIENT_ID, '99045523351-5lt4c9dq7jif083461m98ujhe0nvosr5.apps.googleusercontent.com');
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const core = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/core-connectors.json'), 'utf8'));
+  const gIds = ['google_classroom_courses', 'google_classroom_coursework', 'google_drive_search', 'google_calendar_events'];
+  for (const id of gIds) {
+    const c = core.connectors.find(x => x.id === id);
+    assert.ok(c, `Debe existir ${id} en core-connectors.json`);
+    assert.equal(c.authFlow, 'google-oauth');
+    assert.equal(c.authRef, GOOGLE_OAUTH_AUTH_REF);
+  }
+
+  const coursesConn = core.connectors.find(x => x.id === 'google_classroom_courses');
+  let capturedAuth = '';
+  let calls = 0;
+
+  // 9a) Token válido -> inyecta Authorization: Bearer hacia classroom.googleapis.com
+  const validRes = await executeConnector(
+    { connector_id: 'google_classroom_courses', args: {} },
+    {
+      getConnector: async () => coursesConn,
+      getCredential: async () => ({ id: GOOGLE_OAUTH_AUTH_REF, scheme: 'bearer', token: 'ya29.valid_token_abc', expires_at: Date.now() + 3600_000 }),
+      fetchImpl: async (_url, init) => {
+        calls++;
+        capturedAuth = init.headers.Authorization;
+        return new Response(JSON.stringify({ courses: [{ id: '101', name: 'Matemática' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+    }
+  );
+  assert.equal(validRes.ok, true);
+  assert.equal(capturedAuth, 'Bearer ya29.valid_token_abc');
+  assert.equal(calls, 1);
+
+  // 9b) Token expirado en expires_at -> auth_required sin llamar red
+  const expiredRes = await executeConnector(
+    { connector_id: 'google_classroom_courses', args: {} },
+    {
+      getConnector: async () => coursesConn,
+      getCredential: async () => ({ id: GOOGLE_OAUTH_AUTH_REF, scheme: 'bearer', token: 'ya29.old_token', expires_at: Date.now() - 10_000 }),
+      fetchImpl: async () => { calls++; return new Response('{}'); }
+    }
+  );
+  assert.equal(expiredRes.ok, false);
+  assert.equal(expiredRes.errorCode, 'auth_required');
+  assert.equal(expiredRes.authRef, GOOGLE_OAUTH_AUTH_REF);
+  assert.equal(calls, 1);
+
+  // 9c) HTTP 401 desde *.googleapis.com -> errorCode: auth_required con authRef google_oauth_token
+  const res401 = await executeConnector(
+    { connector_id: 'google_classroom_courses', args: {} },
+    {
+      getConnector: async () => coursesConn,
+      getCredential: async () => ({ id: GOOGLE_OAUTH_AUTH_REF, scheme: 'bearer', token: 'ya29.revoked', expires_at: Date.now() + 3600_000 }),
+      fetchImpl: async () => new Response('{"error":{"code":401,"message":"Invalid Credentials"}}', { status: 401 })
+    }
+  );
+  assert.equal(res401.ok, false);
+  assert.equal(res401.errorCode, 'auth_required');
+  assert.equal(res401.authRef, GOOGLE_OAUTH_AUTH_REF);
+  assert.equal(res401.authFlow, 'google-oauth');
+  console.log('✅ Test 9 OK: Google OAuth (4 conectores, Bearer, expires_at y HTTP 401 -> auth_required) verificados');
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');
