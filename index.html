@@ -7,37 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='26' fill='%23ffc93c'/><circle cx='32' cy='32' r='30' fill='none' stroke='%23ffc93c' stroke-width='2' opacity='.4'/></svg>">
-<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect width='180' height='180' rx='40' fill='%230d1117'/><circle cx='90' cy='90' r='52' fill='%23ffc93c'/><circle cx='90' cy='90' r='68' fill='none' stroke='%23ffc93c' stroke-width='4' opacity='.35'/></svg>">
-<script>
-  (() => {
-    let startUrl = location.href;
-    try {
-      if (location.protocol === 'http:' || location.protocol === 'https:') {
-        startUrl = new URL('./', location.href).href;
-      }
-    } catch {}
-    const iconSvg = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='112' fill='#0d1117'/><circle cx='256' cy='256' r='140' fill='#ffc93c'/><circle cx='256' cy='256' r='190' fill='none' stroke='#ffc93c' stroke-width='10' opacity='0.35'/></svg>");
-    const manifest = {
-      name: "Mis Dots Studio",
-      short_name: "Mis Dots",
-      description: "Estudio de agentes autónomos multimodales estilo OpenDots",
-      start_url: startUrl,
-      scope: startUrl,
-      display: "standalone",
-      background_color: "#0d1117",
-      theme_color: "#0d1117",
-      icons: [
-        { src: iconSvg, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
-        { src: iconSvg, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
-      ]
-    };
-    const link = document.createElement('link');
-    link.rel = 'manifest';
-    link.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifest));
-    document.head.appendChild(link);
-  })();
-</script>
+<link rel="icon" type="image/png" href="./assets/puppy-mascot.png">
+<link rel="apple-touch-icon" href="./assets/icon-192.png">
+<link rel="manifest" href="./manifest.json">
 <title>Mis Dots Studio</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -58,7 +30,7 @@
   }
 </script>
 <style>
-  :root { --dot-accent: #ffc93c; }
+  :root { --dot-accent: #f97316; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -79,6 +51,28 @@
     25% { transform: translateY(-5px) rotate(-4deg) scale(0.96, 1.05); }
     50% { transform: translateY(0px) rotate(0deg) scale(1.05, 0.95); }
     75% { transform: translateY(-5px) rotate(4deg) scale(0.96, 1.05); }
+  }
+  @keyframes puppy-breathe {
+    0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); opacity: 1; }
+    35% { transform: translateY(-3px) rotate(-2.2deg) scale(1.025); opacity: 0.98; }
+    70% { transform: translateY(-2px) rotate(2.2deg) scale(1.015); opacity: 1; }
+  }
+  .puppy-mascot {
+    object-fit: contain;
+    user-select: none;
+    pointer-events: none;
+    will-change: transform, opacity;
+    animation: puppy-breathe 3.6s ease-in-out infinite;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.14));
+  }
+  .app-splash {
+    transition: opacity 0.35s ease, transform 0.35s ease;
+    will-change: opacity, transform;
+  }
+  .app-splash.is-hidden {
+    opacity: 0;
+    transform: scale(0.98);
+    pointer-events: none;
   }
   .dot-mascot {
     object-fit: contain;
@@ -146,6 +140,17 @@
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-[#0d1117] dark:text-slate-100 font-sans antialiased select-none sm:select-auto">
 
+<!-- PANTALLA INICIAL DE CARGA CON CACHORRO ANIMADO -->
+<div id="appSplash" class="app-splash fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#0d1117]" aria-label="Cargando Mis Dots Studio">
+  <div class="w-28 h-28 rounded-3xl flex items-center justify-center bg-orange-500/10 border border-orange-500/25 shadow-lg">
+    <img src="./assets/puppy-mascot.png" alt="Mis Dots" class="puppy-mascot w-24 h-24" width="96" height="96">
+  </div>
+  <div class="text-center space-y-0.5">
+    <div class="font-bold text-base tracking-tight">Mis Dots Studio</div>
+    <div class="text-xs text-slate-500 dark:text-slate-400">Preparando tu equipo…</div>
+  </div>
+</div>
+
 <div id="app" class="flex h-full w-full overflow-hidden relative">
   <div id="leftBackdrop" class="drawer-backdrop fixed inset-0 z-30 bg-black/50 backdrop-blur-xs hidden lg:hidden" onclick="toggleLeftSidebar(false)"></div>
 
@@ -153,8 +158,8 @@
   <aside id="leftSidebar" class="drawer-panel fixed lg:static inset-y-0 left-0 z-40 w-72 bg-white dark:bg-[#131822] border-r border-slate-200/80 dark:border-slate-800/80 flex flex-col -translate-x-full lg:translate-x-0">
     <div class="px-4 pt-[calc(env(safe-area-inset-top,0px)+14px)] pb-3 flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800/70">
       <div class="flex items-center gap-2.5">
-        <div class="w-7 h-7 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center">
-          <span class="w-3 h-3 rounded-full bg-amber-400 shadow-xs"></span>
+        <div class="w-9 h-9 rounded-xl bg-orange-500/12 border border-orange-500/30 flex items-center justify-center flex-none overflow-hidden">
+          <img src="./assets/puppy-mascot.png" alt="Mis Dots" class="puppy-mascot w-8 h-8" width="32" height="32">
         </div>
         <div>
           <span class="font-bold text-sm tracking-tight block leading-none">Mis Dots</span>
@@ -634,7 +639,7 @@
       </div>
       <div class="space-y-1.5">
         <span class="font-medium text-slate-400">Personaje animado</span>
-        <div id="profileAvatarPicker" class="grid grid-cols-4 gap-2"></div>
+        <div id="profileAvatarPicker" class="grid grid-cols-5 gap-1.5"></div>
       </div>
       <div class="flex items-center justify-between">
         <span class="font-medium text-slate-400">Color identificador</span>
@@ -815,6 +820,7 @@
   const DOT_COLORS = ['#f97316', '#3b82f6', '#10b981', '#a855f7', '#ffc93c', '#f43f5e', '#06b6d4'];
 
   const DOT_AVATARS = [
+    { id: 'puppy', label: 'Cachorro', src: './assets/puppy-mascot.png', color: '#f97316' },
     { id: 'orange', label: 'Naranja', src: './assets/dots/orange.png', color: '#f97316' },
     { id: 'blue', label: 'Azul', src: './assets/dots/blue.png', color: '#3b82f6' },
     { id: 'mint', label: 'Menta', src: './assets/dots/mint.png', color: '#10b981' },
@@ -3172,6 +3178,15 @@ ${state.connectors.googleToken ? '- Google Workspace conectado: [[GMAIL_SEARCH: 
     renderSidebar();
     renderHeader();
     renderChat();
+
+    // Ocultar pantalla inicial del cachorro suavemente una vez listo el estado
+    const splash = $('appSplash');
+    if (splash) {
+      requestAnimationFrame(() => {
+        splash.classList.add('is-hidden');
+        setTimeout(() => splash.remove(), 380);
+      });
+    }
 
     const msgInput = $('msgInput');
     msgInput.addEventListener('input', () => {
