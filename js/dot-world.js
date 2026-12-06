@@ -13,6 +13,11 @@ const CHAIR_Z = -3.95;
 const WANDER = [
   [-2.4, 1.6], [2.6, 1.2], [4.3, -0.9], [0.6, 2.5], [-4.4, 0.3], [1.2, -0.4]
 ];
+const WORK_ZONES = {
+  planning: [4.12, -3.78],
+  research: [-4.35, 0.92],
+  meeting: [1.42, 1.38]
+};
 
 function makeWoodTexture() {
   const c = document.createElement('canvas');
@@ -167,6 +172,7 @@ class DotCharacter {
     this.title = data.title || '';
     this.elapsed = data.elapsed || '';
     this.delegated = Boolean(data.delegated);
+    this.workTarget = null;
     this.state = 'idle';
     this.target = new THREE.Vector3();
     this.walkPhase = Math.random() * 10;
@@ -385,6 +391,7 @@ class DotCharacter {
     this.title = data.title || '';
     this.elapsed = data.elapsed || '';
     this.delegated = Boolean(data.delegated);
+    this.workTarget = null;
     const nextMap = makeStatusLabel(this.displayStatus(), this.statusColor());
     this.statusMat.map?.dispose();
     this.statusMat.map = nextMap;
@@ -393,6 +400,13 @@ class DotCharacter {
 
   displayStatus() {
     return this.busy && this.elapsed ? `${this.phase} · ${this.elapsed}` : this.phase;
+  }
+
+  phaseTarget() {
+    if (this.delegated || /^Delegando/i.test(this.phase)) return WORK_ZONES.meeting;
+    if (/investig|buscar|fuente|an[aá]lisis|leyendo/i.test(`${this.title} ${this.phase}`)) return WORK_ZONES.research;
+    if (/pensando|plan/i.test(this.phase)) return WORK_ZONES.planning;
+    return [this.home.x, this.home.z];
   }
 
   statusColor() {
@@ -415,12 +429,16 @@ class DotCharacter {
   update(dt, t) {
     const busy = this.busy;
 
-    // Transiciones según estado real del Dot
-    if (busy && this.state !== 'type' && this.state !== 'walk') {
-      this.goTo(this.home.x, this.home.z);
+    // Transiciones según estado real del Dot y zona asociada a la fase
+    const zone = this.phaseTarget();
+    const zoneChanged = !this.workTarget || Math.hypot(zone[0] - this.workTarget[0], zone[1] - this.workTarget[1]) > 0.08;
+    if (busy && ((this.state !== 'type' && this.state !== 'walk') || (zoneChanged && (this.state === 'type' || (this.state === 'walk' && this.nextState === 'type'))))) {
+      this.workTarget = [...zone];
+      this.goTo(zone[0], zone[1]);
       this.nextState = 'type';
     }
     if (!busy && (this.state === 'type' || (this.state === 'walk' && this.nextState === 'type'))) {
+      this.workTarget = null;
       this.nextState = null;
       this.state = 'walk';
       this.sitTarget = 0;
@@ -708,6 +726,15 @@ class DotWorldApp {
     for (const [x, color] of [[1.6, '#f0a868'], [2.7, '#8fb9a8']]) {
       s.add(box(0.9, 0.66, 0.06, standard('#4a3828'), x, 2.1, -4.42, false));
       s.add(box(0.78, 0.54, 0.03, standard(color), x, 2.1, -4.38, false));
+    }
+
+    // Pizarra de planificación
+    const boardFrame = standard('#5b4635', { roughness: 0.72 });
+    const boardMat = standard('#315b58', { roughness: 0.82 });
+    s.add(box(1.55, 1.25, 0.1, boardFrame, 4.12, 1.65, -4.39, false));
+    s.add(box(1.35, 1.05, 0.035, boardMat, 4.12, 1.65, -4.32, false));
+    for (const [x, y, w] of [[3.72, 1.92, 0.48], [4.06, 1.62, 0.7], [4.34, 1.28, 0.42]]) {
+      s.add(box(w, 0.035, 0.018, standard('#f1d38a', { roughness: 0.9 }), x, y, -4.285, false));
     }
 
     // Alfombra
