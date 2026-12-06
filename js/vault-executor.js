@@ -64,6 +64,10 @@ export function validateArgsAgainstSchema(rawArgs, schema = {}) {
     const expected = def.type;
     if (expected === 'array' && !Array.isArray(val)) {
       errors.push(`"${key}" debe ser un array`);
+    } else if (expected === 'integer') {
+      const coerced = typeof val === 'number' ? val : Number(val);
+      if (Number.isInteger(coerced) && val !== '') args[key] = coerced;
+      else errors.push(`"${key}" debe ser un número entero`);
     } else if (expected === 'number' && (typeof val !== 'number' || Number.isNaN(val))) {
       const coerced = Number(val);
       if (!Number.isNaN(coerced) && val !== '') args[key] = coerced;
@@ -74,6 +78,9 @@ export function validateArgsAgainstSchema(rawArgs, schema = {}) {
       errors.push(`"${key}" debe ser un objeto JSON`);
     } else if (expected === 'string' && typeof val !== 'string') {
       args[key] = String(val);
+    }
+    if (Array.isArray(def.enum) && def.enum.length && !def.enum.includes(args[key])) {
+      errors.push(`"${key}" debe ser uno de: ${def.enum.join(', ')}`);
     }
   }
 
@@ -91,12 +98,16 @@ export function buildProxyRequestUrl(proxyBase, targetUrl) {
 
 export function interpolateEndpoint(template, args) {
   const usedKeys = new Set();
+  const trimmedTpl = String(template || '').trim();
   const url = String(template || '').replace(/\{([a-zA-Z0-9_.-]+)\}/g, (_, k) => {
     usedKeys.add(k);
     const v = args[k];
     if (v === undefined || v === null) return '';
-    // Si la plantilla completa es "{url}", no codificar toda la URL
-    if (template.trim() === `{${k}}`) return String(v).trim();
+    const strVal = String(v).trim();
+    // Si la plantilla completa es "{url}" o es un lector tipo "https://r.jina.ai/{url}", conservar la URL sin codificar los slashes
+    if (trimmedTpl === `{${k}}` || (k === 'url' && trimmedTpl.endsWith(`/{${k}}`) && /^https?:\/\//i.test(strVal))) {
+      return strVal;
+    }
     return encodeURIComponent(String(v));
   });
   return { url, usedKeys };
@@ -269,99 +280,125 @@ export async function executeConnector(
     secrets.push(tokenVal);
   }
 
-  const { url: rawTargetUrl, usedKeys } = interpolateEndpoint(connector.endpoint, cleanArgs);
-  const parsedUrl = assertSafeHttpUrl(rawTargetUrl);
-
-  // Parámetros opcionales amigables para conectores Google
-  if (connector.id === 'google_drive_search' && cleanArgs.q && String(cleanArgs.q).trim()) {
-    parsedUrl.searchParams.set('q', String(cleanArgs.q).trim());
-  }
-  if (connector.id === 'google_calendar_events') {
-    const tMin = String(cleanArgs.timeMin || '').trim() || new Date().toISOString();
-    parsedUrl.searchParams.set('timeMin', tMin);
-  }
-
-  const headers = {
-    'Accept': connector.transport === 'mcp-streamable' ? 'application/json, text/event-stream' : 'application/json',
-    ...(connector.headers || {})
-  };
-
-  if (cred?.token) {
-    if (cred.scheme === 'query') {
-      parsedUrl.searchParams.set(cred.queryParam || 'api_key', cred.token);
-    } else if (cred.scheme === 'header') {
-      headers[cred.headerName || 'X-API-Key'] = cred.token;
-    } else if (cred.scheme === 'basic') {
-      headers['Authorization'] = `Basic ${cred.token}`;
-    } else {
-      headers['Authorization'] = `Bearer ${cred.token}`;
-    }
-  }
-
-  let bodyStr = undefined;
-  let method = connector.method || 'GET';
-
-  if (connector.transport === 'mcp-streamable') {
-    method = 'POST';
-    headers['Content-Type'] = 'application/json';
-    const isBridge = connector.id === 'mcp_remote_gateway_bridge' && cleanArgs.tool;
-    const toolName = isBridge ? String(cleanArgs.tool) : (connector.mcpToolName || connector.name);
-    const toolArgs = isBridge ? (cleanArgs.arguments || {}) : cleanArgs;
-    bodyStr = JSON.stringify({
-      jsonrpc: '2.0',
-      id: `misdots-${Date.now()}`,
-      method: 'tools/call',
-      params: {
-        name: toolName,
-        arguments: toolArgs
-      }
-    });
-  } else if (isNotionCreatePage) {
-    headers['Content-Type'] = 'application/json';
-    const contentText = String(cleanArgs.content || '').trim();
-    const notionPayload = {
-      parent: { page_id: resolvedNotionParentId },
-      properties: {
-        title: [{ text: { content: String(cleanArgs.title) } }]
-      },
-      children: contentText
-        ? [{
-            object: 'block',
-            type: 'paragraph',
-            paragraph: {
-              rich_text: [{ type: 'text', text: { content: contentText } }]
-            }
-          }]
-        : []
-    };
-    bodyStr = JSON.stringify(notionPayload);
-  } else if (!['GET', 'HEAD'].includes(method)) {
-    headers['Content-Type'] = 'application/json';
-    const bodyPayload = {};
-    for (const [k, v] of Object.entries(cleanArgs)) {
-      if (!usedKeys.has(k)) bodyPayload[k] = v;
-    }
-    bodyStr = JSON.stringify(bodyPayload);
-  }
-
-  const proxyBase = cred?.proxyUrl || defaultProxyUrl || '';
-  const targetUrlStr = parsedUrl.toString();
-  const useProxyFirst = connector.transport === 'proxy' && Boolean(proxyBase);
-  const requestUrl = useProxyFirst ? buildProxyRequestUrl(proxyBase, targetUrlStr) : targetUrlStr;
-
   const localController = new AbortController();
   const timer = setTimeout(() => localController.abort(), timeoutMs);
   const onParentAbort = () => localController.abort();
   if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
 
-  const doFetch = async url => fetchImpl(url, {
-    method,
-    headers,
-    body: bodyStr,
-    signal: localController.signal
-  });
-
   try {
+    const { url: rawTargetUrl, usedKeys } = interpolateEndpoint(connector.endpoint, cleanArgs);
+    const parsedUrl = assertSafeHttpUrl(rawTargetUrl);
+
+    // Parámetros opcionales amigables para conectores Google
+    if (connector.id === 'google_drive_search' && cleanArgs.q && String(cleanArgs.q).trim()) {
+      parsedUrl.searchParams.set('q', String(cleanArgs.q).trim());
+    }
+    if (connector.id === 'google_calendar_events') {
+      const tMin = String(cleanArgs.timeMin || '').trim() || new Date().toISOString();
+      parsedUrl.searchParams.set('timeMin', tMin);
+    }
+
+    const headers = {
+      'Accept': connector.transport === 'mcp-streamable' ? 'application/json, text/event-stream' : 'application/json',
+      ...(connector.headers || {})
+    };
+
+    if (cred?.token) {
+      const effectiveScheme = (cred.scheme && cred.scheme !== 'bearer')
+        ? cred.scheme
+        : (connector.authScheme || cred.scheme || 'bearer');
+      if (effectiveScheme === 'query') {
+        parsedUrl.searchParams.set(cred.queryParam || 'api_key', cred.token);
+      } else if (effectiveScheme === 'trello-query') {
+        const [tKey, ...rest] = String(cred.token).split(':');
+        const tToken = rest.join(':');
+        if (!tKey || !tToken) {
+          throw new Error('La credencial de Trello debe tener el formato "api_key:token".');
+        }
+        parsedUrl.searchParams.set('key', tKey.trim());
+        parsedUrl.searchParams.set('token', tToken.trim());
+      } else if (effectiveScheme === 'header') {
+        const hName = (cred.headerName && cred.headerName !== 'Authorization')
+          ? cred.headerName
+          : (connector.authHeaderName || cred.headerName || 'X-API-Key');
+        headers[hName] = cred.token;
+      } else if (effectiveScheme === 'client-id') {
+        headers['Authorization'] = `Client-ID ${cred.token}`;
+      } else if (effectiveScheme === 'basic') {
+        headers['Authorization'] = `Basic ${cred.token}`;
+      } else {
+        headers['Authorization'] = `Bearer ${cred.token}`;
+      }
+    }
+
+    let bodyStr = undefined;
+    let method = connector.method || 'GET';
+
+    if (connector.transport === 'mcp-streamable') {
+      method = 'POST';
+      headers['Content-Type'] = 'application/json';
+      const isBridge = connector.id === 'mcp_remote_gateway_bridge' && cleanArgs.tool;
+      const toolName = isBridge ? String(cleanArgs.tool) : (connector.mcpToolName || connector.name);
+      const toolArgs = isBridge ? (cleanArgs.arguments || {}) : cleanArgs;
+      bodyStr = JSON.stringify({
+        jsonrpc: '2.0',
+        id: `misdots-${Date.now()}`,
+        method: 'tools/call',
+        params: {
+          name: toolName,
+          arguments: toolArgs
+        }
+      });
+    } else if (isNotionCreatePage) {
+      headers['Content-Type'] = 'application/json';
+      const contentText = String(cleanArgs.content || '').trim();
+      const chunks = [];
+      if (contentText) {
+        // Notion API rechaza bloques rich_text mayores a 2000 caracteres
+        const paragraphs = contentText.split(/\n{2,}/);
+        for (const para of paragraphs) {
+          let rest = para.trim();
+          while (rest.length > 0) {
+            chunks.push(rest.slice(0, 1900));
+            rest = rest.slice(1900);
+          }
+        }
+      }
+      const notionPayload = {
+        parent: { page_id: resolvedNotionParentId },
+        properties: {
+          title: [{ text: { content: String(cleanArgs.title).slice(0, 2000) } }]
+        },
+        children: chunks.map(chunk => ({
+          object: 'block',
+          type: 'paragraph',
+          paragraph: {
+            rich_text: [{ type: 'text', text: { content: chunk } }]
+          }
+        }))
+      };
+      bodyStr = JSON.stringify(notionPayload);
+    } else if (!['GET', 'HEAD'].includes(method)) {
+      headers['Content-Type'] = 'application/json';
+      const bodyPayload = {};
+      for (const [k, v] of Object.entries(cleanArgs)) {
+        if (!usedKeys.has(k)) bodyPayload[k] = v;
+      }
+      bodyStr = JSON.stringify(bodyPayload);
+    }
+
+    const proxyBase = cred?.proxyUrl || defaultProxyUrl || '';
+    const targetUrlStr = parsedUrl.toString();
+    const useProxyFirst = connector.transport === 'proxy' && Boolean(proxyBase);
+    const requestUrl = useProxyFirst ? buildProxyRequestUrl(proxyBase, targetUrlStr) : targetUrlStr;
+
+    const doFetch = async url => fetchImpl(url, {
+      method,
+      headers,
+      body: bodyStr,
+      signal: localController.signal
+    });
+
     let res;
     try {
       res = await doFetch(requestUrl);
@@ -399,11 +436,20 @@ export async function executeConnector(
     }
 
     let data;
-    if (connector.transport === 'mcp-streamable') {
+    if (res.status === 204 || res.status === 205) {
+      data = { status: res.status, ok: true };
+    } else if (connector.transport === 'mcp-streamable') {
       data = await parseMcpStreamableResponse(res);
     } else {
       const ct = (res.headers.get('content-type') || '').toLowerCase();
-      data = ct.includes('application/json') ? await res.json() : await res.text();
+      const rawText = await res.text();
+      if (!rawText.trim()) {
+        data = { status: res.status, ok: true };
+      } else if (ct.includes('application/json')) {
+        try { data = JSON.parse(rawText); } catch { data = rawText; }
+      } else {
+        data = rawText;
+      }
     }
 
     // SPIDER-CORE: serialización tabular TOON + Compresión Reversible (CCR) en salidas extensas

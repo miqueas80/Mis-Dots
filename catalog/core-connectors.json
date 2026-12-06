@@ -260,6 +260,8 @@
       "endpoint": "https://api.search.brave.com/res/v1/web/search?q={query}&count={count}",
       "method": "GET",
       "authRef": "brave",
+      "authScheme": "header",
+      "authHeaderName": "X-Subscription-Token",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -453,7 +455,7 @@
       "name": "Trello: Crear tarjeta en lista",
       "provider": "trello",
       "category": "productividad",
-      "summary": "Crea una tarjeta nueva en un tablero/lista de Trello (requiere credencial trello).",
+      "summary": "Crea una tarjeta nueva en un tablero/lista de Trello (credencial trello en formato key:token).",
       "tags": [
         "trello",
         "kanban",
@@ -465,6 +467,7 @@
       "endpoint": "https://api.trello.com/1/cards?idList={idList}&name={name}&desc={desc}",
       "method": "POST",
       "authRef": "trello",
+      "authScheme": "trello-query",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -506,6 +509,7 @@
       "endpoint": "https://api.unsplash.com/search/photos?query={query}&per_page={per_page}",
       "method": "GET",
       "authRef": "unsplash",
+      "authScheme": "client-id",
       "inputSchema": {
         "type": "object",
         "properties": {

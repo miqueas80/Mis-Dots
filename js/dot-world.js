@@ -13,11 +13,15 @@ const CHAIR_Z = -3.95;
 const WANDER = [
   [-2.4, 1.6], [2.6, 1.2], [4.3, -0.9], [0.6, 2.5], [-4.4, 0.3], [1.2, -0.4]
 ];
+const BODY_SCALE = 1.4;
 const WORK_ZONES = {
-  planning: [4.12, -3.78],
+  planning: [3.85, -3.55],
   research: [-4.35, 0.92],
   meeting: [1.42, 1.38]
 };
+const ZONE_OFFSETS = [
+  [0, 0], [-0.75, 0.35], [0.75, 0.35], [0, 0.75]
+];
 
 function makeWoodTexture() {
   const c = document.createElement('canvas');
@@ -207,7 +211,7 @@ class DotCharacter {
     this.lightMat = standard(light, { roughness: 0.6 });
 
     this.body = new THREE.Group();
-    this.body.scale.setScalar(1.4);
+    this.body.scale.setScalar(BODY_SCALE);
     this.group.add(this.body);
 
     const torso = new THREE.Mesh(new THREE.SphereGeometry(0.36, 36, 28), this.bodyMat);
@@ -371,13 +375,12 @@ class DotCharacter {
   }
 
   setData(data) {
-    if (data.name !== this.name) {
-      this.name = data.name;
-      this.labelMat.map.dispose();
-      this.labelMat.map = makeLabel(this.name, this.color);
-      this.labelMat.needsUpdate = true;
-    }
-    if (data.color && data.color !== this.color) {
+    const prevStatus = this.displayStatus();
+    const prevColor = this.statusColor();
+    const nameChanged = data.name !== this.name;
+    const colorChanged = Boolean(data.color && data.color !== this.color);
+
+    if (colorChanged) {
       this.color = data.color;
       const c = new THREE.Color(this.color);
       this.bodyMat.color.copy(c);
@@ -386,16 +389,27 @@ class DotCharacter {
       this.antenna.material.color.copy(c);
       this.antenna.material.emissive.copy(c);
     }
+    if (nameChanged || colorChanged) {
+      this.name = data.name;
+      this.labelMat.map?.dispose();
+      this.labelMat.map = makeLabel(this.name, this.color);
+      this.labelMat.needsUpdate = true;
+    }
+
     this.busy = Boolean(data.busy);
     this.phase = data.phase || (this.busy ? 'Trabajando…' : 'Disponible');
     this.title = data.title || '';
     this.elapsed = data.elapsed || '';
     this.delegated = Boolean(data.delegated);
-    this.workTarget = null;
-    const nextMap = makeStatusLabel(this.displayStatus(), this.statusColor());
-    this.statusMat.map?.dispose();
-    this.statusMat.map = nextMap;
-    this.statusMat.needsUpdate = true;
+
+    const nextStatus = this.displayStatus();
+    const nextColor = this.statusColor();
+    if (nextStatus !== prevStatus || nextColor !== prevColor) {
+      const nextMap = makeStatusLabel(nextStatus, nextColor);
+      this.statusMat.map?.dispose();
+      this.statusMat.map = nextMap;
+      this.statusMat.needsUpdate = true;
+    }
   }
 
   displayStatus() {
@@ -403,9 +417,10 @@ class DotCharacter {
   }
 
   phaseTarget() {
-    if (this.delegated || /^Delegando/i.test(this.phase)) return WORK_ZONES.meeting;
-    if (/investig|buscar|fuente|an[aá]lisis|leyendo/i.test(`${this.title} ${this.phase}`)) return WORK_ZONES.research;
-    if (/pensando|plan/i.test(this.phase)) return WORK_ZONES.planning;
+    const [ox, oz] = ZONE_OFFSETS[this.index % ZONE_OFFSETS.length];
+    if (this.delegated || /^Delegando/i.test(this.phase)) return [WORK_ZONES.meeting[0] + ox, WORK_ZONES.meeting[1] + oz];
+    if (/investig|buscar|fuente|an[aá]lisis|leyendo/i.test(`${this.title} ${this.phase}`)) return [WORK_ZONES.research[0] + ox * 0.6, WORK_ZONES.research[1] + oz];
+    if (/pensando|plan/i.test(this.phase)) return [WORK_ZONES.planning[0] + ox * 0.6, WORK_ZONES.planning[1] + oz * 0.6];
     return [this.home.x, this.home.z];
   }
 
@@ -515,9 +530,9 @@ class DotCharacter {
       this.legs[0].rotation.x = -1.2;
       this.legs[1].rotation.x = -1.2;
       this.body.position.y = 0;
-      this.body.scale.set(1, 1 - this.sit * 0.06, 1);
+      this.body.scale.set(BODY_SCALE, BODY_SCALE * (1 - this.sit * 0.06), BODY_SCALE);
     } else if (this.state === 'type') {
-      this.body.scale.set(1, breath, 1);
+      this.body.scale.set(BODY_SCALE, BODY_SCALE * breath, BODY_SCALE);
       this.body.position.y = Math.sin(t * 2.2 + this.index) * 0.018;
       this.legs[0].rotation.x = damp(this.legs[0].rotation.x, 0, 8, dt);
       this.legs[1].rotation.x = damp(this.legs[1].rotation.x, 0, 8, dt);
@@ -539,7 +554,7 @@ class DotCharacter {
         this.arms[1].rotation.z = -0.48;
       }
     } else {
-      this.body.scale.set(1, breath, 1);
+      this.body.scale.set(BODY_SCALE, BODY_SCALE * breath, BODY_SCALE);
       if (moving) {
         const swing = Math.sin(this.walkPhase) * 0.55;
         this.legs[0].rotation.x = swing;
@@ -627,10 +642,13 @@ class DotCharacter {
         o.material.dispose();
       }
     });
+    this.bodyMat?.dispose();
+    this.darkMat?.dispose();
+    this.lightMat?.dispose();
     if (this.ring) { this.app.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring.material.dispose(); }
-    this.labelMat.map.dispose(); this.labelMat.dispose();
-    this.statusMat.map.dispose(); this.statusMat.dispose();
-    this.bubbleMat.map.dispose(); this.bubbleMat.dispose();
+    this.labelMat.map?.dispose(); this.labelMat.dispose();
+    this.statusMat.map?.dispose(); this.statusMat.dispose();
+    this.bubbleMat.map?.dispose(); this.bubbleMat.dispose();
   }
 }
 
@@ -681,7 +699,6 @@ class DotWorldApp {
     this.buildRoom();
     this.bindEvents();
     this.resize();
-    this.renderer.setAnimationLoop(() => this.frame());
   }
 
   buildRoom() {
@@ -1079,9 +1096,13 @@ class DotWorldApp {
 
   fadeWall(mats, want, dt) {
     for (const mat of mats) {
-      mat.transparent = want < 1;
       mat.opacity = damp(mat.opacity ?? 1, want, 7, dt);
-      mat.depthWrite = want > 0.9;
+      const nextTransparent = want < 1 || mat.opacity < 0.98;
+      if (mat.transparent !== nextTransparent) {
+        mat.transparent = nextTransparent;
+        mat.needsUpdate = true;
+      }
+      mat.depthWrite = !nextTransparent;
     }
   }
 }
@@ -1115,14 +1136,18 @@ window.DotWorld = {
   open(payload, canvasId = 'dotWorldCanvas') {
     const canvas = document.getElementById(canvasId);
     if (!canvas) return;
-    const probe = document.createElement('canvas');
-    if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) {
-      const loading = document.getElementById('dotWorldLoading');
-      if (loading) {
-        loading.classList.remove('is-hidden');
-        loading.innerHTML = '<strong>Tu navegador no soporta WebGL.</strong><span>Probá actualizar Chrome, Safari o Edge para ver la Casa 3D.</span>';
+    if (!app) {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) {
+        const loading = document.getElementById('dotWorldLoading');
+        if (loading) {
+          loading.classList.remove('is-hidden');
+          loading.innerHTML = '<strong>Tu navegador no soporta WebGL.</strong><span>Probá actualizar Chrome, Safari o Edge para ver la Casa 3D.</span>';
+        }
+        return;
       }
-      return;
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     const data = payloadData(payload);
     pending = data;

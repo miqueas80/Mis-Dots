@@ -155,7 +155,7 @@ export async function compressReversible(rawText, { threshold = 1000, previewCha
   }
 
   const head = full.slice(0, Math.max(120, Math.min(previewChars, threshold - 120))).trimEnd();
-  const summary = `${head}\n…[CCR:${id} | ${full.length} chars totales; usa read_ccr("${id}", offset, length) si necesitás más]`;
+  const summary = `${head}\n…[CCR:${id} | ${full.length} chars totales; usa [[READ_CCR: {"ccrId":"${id}","offset":${head.length},"length":1200}]] si necesitás más]`;
   const savedChars = Math.max(0, full.length - summary.length);
 
   return {
@@ -312,9 +312,9 @@ export function crawlGraph(query, lightNodes = [], { maxSeeds = 4, maxHops = 1, 
 
 const TIER_PROFILES = Object.freeze({
   ultra: { charBudget: 650, maxTurns: 3, maxTokens: 512, temperature: 0.1 },
-  fast: { charBudget: 1400, maxTurns: 6, maxTokens: 1024, temperature: 0.1 },
-  balanced: { charBudget: 2400, maxTurns: 10, maxTokens: 2048, temperature: 0.15 },
-  heavy: { charBudget: 3600, maxTurns: 14, maxTokens: 3072, temperature: 0.2 }
+  fast: { charBudget: 1400, maxTurns: 6, maxTokens: 2048, temperature: 0.1 },
+  balanced: { charBudget: 2400, maxTurns: 10, maxTokens: 4096, temperature: 0.15 },
+  heavy: { charBudget: 3600, maxTurns: 14, maxTokens: 8192, temperature: 0.2 }
 });
 
 /**
@@ -330,15 +330,23 @@ export function assembleTurn({
   tabularData = null,
   recentTurns = [],
   providerTier = 'balanced',
-  ultraSaveMode = false
+  ultraSaveMode = false,
+  temperatureOverride = null,
+  maxTokensOverride = null
 } = {}) {
   const effectiveTier = ultraSaveMode ? 'ultra' : (TIER_PROFILES[providerTier] ? providerTier : 'balanced');
   const profile = TIER_PROFILES[effectiveTier];
+  const resolvedTemp = (temperatureOverride !== null && temperatureOverride !== undefined && Number.isFinite(Number(temperatureOverride)))
+    ? Math.max(0, Math.min(1.5, Number(temperatureOverride)))
+    : profile.temperature;
+  const resolvedMaxTokens = (maxTokensOverride !== null && maxTokensOverride !== undefined && Number(maxTokensOverride) > 0)
+    ? Math.floor(Number(maxTokensOverride))
+    : profile.maxTokens;
 
   // Regla inmutable de brevedad y cero relleno (alineada para prompt caching)
   const immutableRules = [
     String(staticSystemPrefix || '').trim(),
-    'Reglas SPIDER-CORE: respondé de forma directa, precisa y sin relleno introductorio. Cuando recibas tablas TOON o referencias [CCR:id], usalas directamente y solo invocá read_ccr si te falta información puntual.'
+    'Reglas SPIDER-CORE: respondé de forma directa, precisa y sin relleno introductorio. Cuando recibas tablas TOON o referencias [CCR:id], usalas directamente y solo invocá [[READ_CCR: {"ccrId":"...","offset":0,"length":1200}]] si te falta información puntual.'
   ].filter(Boolean).join('\n\n');
 
   let savedChars = 0;
@@ -398,8 +406,8 @@ export function assembleTurn({
   return {
     system: immutableRules,
     messages,
-    max_tokens: profile.maxTokens,
-    temperature: profile.temperature,
+    max_tokens: resolvedMaxTokens,
+    temperature: resolvedTemp,
     metrics: {
       tier: effectiveTier,
       ultraSaveMode: Boolean(ultraSaveMode),

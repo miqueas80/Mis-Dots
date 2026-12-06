@@ -1,0 +1,151 @@
+{
+  "skills": [
+    {
+      "id": "skill_executive_brief_to_notion",
+      "title": "Guardar brief ejecutivo en Notion",
+      "category": "productividad",
+      "description": "Detecta automáticamente la página destino en Notion y guarda un brief ejecutivo limpio sin pedir IDs manuales.",
+      "tags": [
+        "notion",
+        "brief",
+        "guardar",
+        "resumen",
+        "pagina",
+        "productividad"
+      ],
+      "triggers": [
+        "guardar en notion",
+        "crear pagina en notion",
+        "brief a notion",
+        "subir a notion"
+      ],
+      "requiredConnectors": [
+        "notion_search_pages",
+        "notion_create_page"
+      ],
+      "instructions": "1) Si el usuario pide guardar contenido o un brief en Notion sin dar un parent_page_id, ejecuta primero execute_connector con notion_search_pages y args { \"query\": \"\" } para listar las páginas disponibles en el workspace.\n2) Selecciona el ID de la página padre más adecuada (o usa notion_default_parent_id si ya está configurado).\n3) Invoca execute_connector con notion_create_page usando argumentos planos { \"title\": \"...\", \"content\": \"...\", \"parent_page_id\": \"...\" } (nunca armes objetos anidados parent/properties manualmente).",
+      "steps": [
+        "Ejecutar notion_search_pages con query: \"\" si falta parent_page_id",
+        "Elegir la página padre adecuada del workspace",
+        "Crear la página con notion_create_page pasando title, content y parent_page_id"
+      ]
+    },
+    {
+      "id": "skill-repo-audit",
+      "title": "Auditoría rápida de repositorio GitHub",
+      "category": "desarrollo",
+      "description": "Inspecciona repositorios públicos y redacta un informe accionable de mejoras.",
+      "tags": [
+        "github",
+        "auditoria",
+        "repos",
+        "codigo"
+      ],
+      "triggers": [
+        "auditar repo",
+        "revisar github",
+        "analizar repositorios"
+      ],
+      "requiredConnectors": [
+        "github-list-public-repos"
+      ],
+      "instructions": "1) Usa execute_connector con github-list-public-repos.\n2) Clasifica por lenguaje, actividad y prioridades.\n3) Entrega tabla clara y 3 mejoras concretas.",
+      "steps": [
+        "Consultar repositorios",
+        "Resumir stack y actividad",
+        "Proponer 3 mejoras"
+      ]
+    },
+    {
+      "id": "skill-research-brief",
+      "title": "Síntesis ejecutiva de investigación web",
+      "category": "investigacion",
+      "description": "Combina Wikipedia, Jina Reader o Brave Search en un brief ejecutivo comparativo.",
+      "tags": [
+        "investigacion",
+        "resumen",
+        "brief",
+        "jina",
+        "brave",
+        "wikipedia"
+      ],
+      "triggers": [
+        "investigar tema",
+        "brief ejecutivo",
+        "leer pagina web"
+      ],
+      "requiredConnectors": [
+        "wikipedia-summary",
+        "jina-reader-fetch",
+        "brave-web-search"
+      ],
+      "instructions": "1) Consulta fuentes con wikipedia-summary o jina-reader-fetch.\n2) Contrasta pros, contras y casos de uso.\n3) Cierra con recomendación concreta de 3 líneas.",
+      "steps": [
+        "Consultar fuentes públicas",
+        "Armar cuadro comparativo",
+        "Emitir recomendación final"
+      ]
+    },
+    {
+      "id": "skill-market-pulse",
+      "title": "Pulso de mercado cripto y clima diario",
+      "category": "finanzas",
+      "description": "Genera un resumen matutino combinando cotizaciones CoinGecko y clima Open-Meteo.",
+      "tags": [
+        "crypto",
+        "coingecko",
+        "clima",
+        "resumen",
+        "diario"
+      ],
+      "triggers": [
+        "pulso cripto",
+        "precio bitcoin",
+        "resumen diario"
+      ],
+      "requiredConnectors": [
+        "coingecko-crypto-price",
+        "open-meteo-weather"
+      ],
+      "instructions": "1) Consulta coingecko-crypto-price para los activos pedidos.\n2) Si piden clima, consulta open-meteo-weather.\n3) Presenta cifras limpias con variación 24h.",
+      "steps": [
+        "Consultar cotizaciones",
+        "Agregar clima si corresponde",
+        "Formatear resumen ejecutivo"
+      ]
+    },
+    {
+      "id": "skill-safe-automation",
+      "title": "Automatización segura (Make / n8n / Zapier / MCP)",
+      "category": "automatizacion",
+      "description": "Valida payloads y exige confirmación antes de disparar webhooks, Slack, Discord, Trello o MCP.",
+      "tags": [
+        "webhook",
+        "make",
+        "n8n",
+        "zapier",
+        "mcp",
+        "seguridad",
+        "confirmacion"
+      ],
+      "triggers": [
+        "enviar webhook",
+        "disparar n8n",
+        "crear tarjeta trello",
+        "enviar slack"
+      ],
+      "requiredConnectors": [
+        "webhook-make-trigger",
+        "webhook-n8n-trigger",
+        "webhook-zapier-trigger",
+        "mcp_remote_gateway_bridge"
+      ],
+      "instructions": "Antes de ejecutar cualquier conector con consequentialHint=true, resume destino y payload exactos y espera confirmación explícita del usuario.",
+      "steps": [
+        "Validar URL HTTPS y parámetros",
+        "Mostrar vista previa del payload",
+        "Ejecutar solo con confirmación"
+      ]
+    }
+  ]
+}

@@ -1,15 +1,13 @@
 {
-  "version": "1.2.0",
-  "generatedAt": "2026-12-01T20:15:40.875Z",
+  "version": "2.0.0",
+  "generatedAt": "2026-12-06T16:30:00.000Z",
   "counts": {
     "coreConnectors": 22,
-    "bulkConnectors": 2600,
-    "skills": 2605,
-    "total": 5227
+    "skills": 5,
+    "total": 27
   },
   "packs": [
     "./catalog/core-connectors.json",
-    "./catalog/bulk-connectors.json",
-    "./catalog/skills-pack.json"
+    "./catalog/core-skills.json"
   ]
 }

@@ -41,9 +41,52 @@ export function openVaultDB() {
       }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
   });
   return dbPromise;
+}
+
+export async function closeVaultDB() {
+  if (!dbPromise) return;
+  try {
+    const db = await dbPromise;
+    db.close();
+  } catch {}
+  dbPromise = null;
+}
+
+export async function purgeLegacyDummyRecords() {
+  const db = await openVaultDB();
+  let removed = 0;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.CONNECTORS, STORES.SKILLS], 'readwrite');
+    const cReq = tx.objectStore(STORES.CONNECTORS).openCursor();
+    cReq.onsuccess = e => {
+      const cur = e.target.result;
+      if (!cur) return;
+      if (/^conn_\d+$/.test(cur.value?.id || '') && /example\.org/i.test(cur.value?.endpoint || '')) {
+        cur.delete();
+        removed++;
+      }
+      cur.continue();
+    };
+    const sReq = tx.objectStore(STORES.SKILLS).openCursor();
+    sReq.onsuccess = e => {
+      const cur = e.target.result;
+      if (!cur) return;
+      if (/^skill_\d+$/.test(cur.value?.id || '')) {
+        cur.delete();
+        removed++;
+      }
+      cur.continue();
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  return removed;
 }
 
 function txRequest(req) {
@@ -88,6 +131,8 @@ export function normalizeConnector(raw) {
     headers: raw.headers && typeof raw.headers === 'object' ? raw.headers : {},
     authRef: String(raw.authRef || '').trim(),
     authFlow: String(raw.authFlow || '').trim(),
+    authScheme: String(raw.authScheme || '').trim().toLowerCase(),
+    authHeaderName: String(raw.authHeaderName || '').trim(),
     scopes: String(raw.scopes || '').trim(),
     inputSchema: raw.inputSchema && typeof raw.inputSchema === 'object'
       ? raw.inputSchema
@@ -718,12 +763,19 @@ export async function hydrateNativeCatalog({
   let totalConnectors = 0;
   let totalSkills = 0;
   let totalCredentials = 0;
+  let allPacksOk = true;
+
+  // Limpiar registros dummy heredados de versiones v1.x (conn_XXXX / skill_XXXX)
+  try { await purgeLegacyDummyRecords(); } catch {}
 
   for (let i = 0; i < packs.length; i++) {
     const packUrl = packs[i];
     if (onProgress) onProgress({ stage: 'fetching', packIndex: i + 1, packCount: packs.length, packUrl });
     const pRes = await fetchImpl(packUrl, force ? { cache: 'no-cache' } : {});
-    if (!pRes.ok) continue;
+    if (!pRes.ok) {
+      allPacksOk = false;
+      continue;
+    }
     const packJson = await pRes.json();
     const batchRes = await importCatalogBatch(packJson, {
       chunkSize,
@@ -745,10 +797,13 @@ export async function hydrateNativeCatalog({
     totalCredentials += batchRes.importedCredentials;
   }
 
-  try { localStorage.setItem(CATALOG_VERSION_KEY, targetVersion); } catch {}
+  if (allPacksOk) {
+    try { localStorage.setItem(CATALOG_VERSION_KEY, targetVersion); } catch {}
+  }
   const finalCounts = await getVaultCounts();
   return {
-    hydrated: true,
+    hydrated: allPacksOk,
+    partial: !allPacksOk,
     version: targetVersion,
     importedConnectors: totalConnectors,
     importedSkills: totalSkills,

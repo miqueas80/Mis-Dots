@@ -14,9 +14,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VaultSearchIndex } from '../js/vault-search.js';
 import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF } from '../js/config.js';
-import { executeConnector, readCCRTool, sanitizeSecretOutput } from '../js/vault-executor.js';
+import { executeConnector, readCCRTool, sanitizeSecretOutput, interpolateEndpoint } from '../js/vault-executor.js';
 import { toTOON, compressReversible, retrieveCCR, crawlGraph, assembleTurn } from '../js/spider-context-engine.js';
-import { TokenBudgetTracker } from '../js/token-budget-tracker.js';
+import { TokenBudgetTracker, formatCompactTokens } from '../js/token-budget-tracker.js';
+import { safeEvalMath } from '../js/safe-calc.js';
+import { injectBridgeScript } from '../js/computer.js';
+import { extractFsWriteCommands } from '../js/agent-tools.js';
+import workerHandler from '../worker.js';
 import {
   VAULT_META_TOOLS,
   buildVaultMetaPrompt,
@@ -208,12 +212,12 @@ import {
   console.log('✅ Test 5 OK: Failover 429/403 + bucle agéntico de 2 pasos verificados');
 }
 
-// 6. Catálogo estático nativo real (./catalog/manifest.json + 3 packs = 5.222 ítems)
+// 6. Catálogo estático nativo limpio (v2.0.0: solo ítems reales) + benchmark en memoria de 5.200 ítems
 {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/manifest.json'), 'utf8'));
-  assert.equal(manifest.version, '1.2.0');
-  assert.equal(manifest.packs.length, 3);
+  assert.equal(manifest.version, '2.0.0');
+  assert.equal(manifest.packs.length, 2);
 
   const allLight = [];
   for (const relPack of manifest.packs) {
@@ -221,16 +225,33 @@ import {
     const fullPath = path.join(repoRoot, relPack.replace(/^\.\//, ''));
     const pack = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
     for (const c of pack.connectors || []) {
+      assert.ok(!/example\.org/i.test(c.endpoint || ''), `No debe haber conectores dummy en producción: ${c.id}`);
       allLight.push({ id: c.id, type: 'connector', name: c.name, provider: c.provider, category: c.category, tags: c.tags || [], summary: c.summary || '', transport: c.transport, consequentialHint: Boolean(c.consequentialHint) });
     }
     for (const s of pack.skills || []) {
+      assert.ok(!/^skill_\d+$/.test(s.id), `No debe haber skills dummy en producción: ${s.id}`);
       allLight.push({ id: s.id, type: 'skill', name: s.title, category: s.category || 'workflow', tags: [...(s.tags || []), ...(s.triggers || [])], summary: s.description || '' });
     }
   }
 
-  assert.ok(allLight.length >= 5200, `Esperados >= 5200 ítems, encontrados ${allLight.length}`);
+  assert.equal(allLight.length, 27, `Esperados 27 ítems reales (22 conectores + 5 skills), encontrados ${allLight.length}`);
+
+  // Benchmark sintético en memoria con 5.200 ítems adicionales (sin contaminar el catálogo de producción)
+  const benchItems = [...allLight];
+  for (let i = 0; i < 5200; i++) {
+    benchItems.push({
+      id: `bench-${i}`,
+      type: i % 2 === 0 ? 'connector' : 'skill',
+      name: `Bench Item #${i}`,
+      provider: `prov_${i % 20}`,
+      category: `cat_${i % 10}`,
+      tags: ['bench', `grp_${i % 50}`],
+      summary: `Elemento sintético de rendimiento #${i}`
+    });
+  }
+
   const realIdx = new VaultSearchIndex();
-  realIdx.buildFromLightRecords(allLight);
+  realIdx.buildFromLightRecords(benchItems);
 
   const t0 = performance.now();
   const mcpHits = realIdx.searchLight({ query: 'mcp gateway bridge', type: 'connector', limit: 5 });
@@ -241,8 +262,8 @@ import {
   assert.equal(mcpHits[0].id, 'mcp_remote_gateway_bridge');
   assert.equal(cryptoHits[0].id, 'coingecko-crypto-price');
   assert.equal(jinaHits[0].id, 'jina-reader-fetch');
-  assert.ok(avgMs <= 15, `Promedio de búsqueda sobre ${allLight.length} ítems debe ser <= 15 ms (fue ${avgMs.toFixed(2)} ms)`);
-  console.log(`✅ Test 6 OK: Catálogo nativo real (${allLight.length} ítems) verificado — latencia promedio ${avgMs.toFixed(2)} ms`);
+  assert.ok(avgMs <= 15, `Promedio de búsqueda sobre ${benchItems.length} ítems debe ser <= 15 ms (fue ${avgMs.toFixed(2)} ms)`);
+  console.log(`✅ Test 6 OK: Catálogo limpio (${allLight.length} reales) + benchmark ${benchItems.length} ítems (${avgMs.toFixed(2)} ms) verificados`);
 }
 
 // 7. Flujo explícito de credencial faltante (auth_required) sin llamadas de red
@@ -290,7 +311,7 @@ import {
 {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const core = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/core-connectors.json'), 'utf8'));
-  const skillsPack = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/skills-pack.json'), 'utf8'));
+  const skillsPack = JSON.parse(fs.readFileSync(path.join(repoRoot, 'catalog/core-skills.json'), 'utf8'));
   const notionCreate = core.connectors.find(c => c.id === 'notion_create_page');
   const notionSkill = skillsPack.skills.find(s => s.id === 'skill_executive_brief_to_notion');
 
@@ -508,4 +529,148 @@ import {
   console.log('✅ Test 12 OK: CacheAligner inmutable y assembleTurn ultraSaveMode verificados');
 }
 
-console.log('\n🎉 Todas las pruebas de la Bóveda de Conectores y Skills pasaron.');
+// 13. Evaluador matemático seguro (safe-calc.js): expresiones válidas y bloqueo de inyección JS
+{
+  assert.equal(safeEvalMath('2 + 3 * 4'), 14);
+  assert.equal(safeEvalMath('(10 - 2) ^ 2 / 4'), 16);
+  assert.equal(safeEvalMath('Math.round(sqrt(81) + max(2, 5))'), 14);
+  assert.throws(() => safeEvalMath('process.exit(1)'), /no permitido/i);
+  assert.throws(() => safeEvalMath('fetch("https://evil.test")'), /no permitida|Carácter no permitido/i);
+  assert.throws(() => safeEvalMath('10 / 0'), /División por cero/i);
+  console.log('✅ Test 13 OK: safeEvalMath evalúa matemática y bloquea inyección JS');
+}
+
+// 14. Regresiones de vault-executor: URL inválida capturada, HTTP 204, Jina URL, Notion >2000 chars y esquemas auth
+{
+  // 14a) URL HTTP no permitida debe devolver { ok: false } en lugar de lanzar excepción no capturada
+  const badUrlRes = await executeConnector(
+    { connector_id: 'webhook-post-event', args: { url: 'http://inseguro.example.com/hook', event: 'ping' }, confirmed: true },
+    {
+      getConnector: async () => ({
+        id: 'webhook-post-event',
+        name: 'Webhook',
+        transport: 'http',
+        endpoint: '{url}',
+        method: 'POST',
+        inputSchema: { type: 'object', properties: { url: { type: 'string' }, event: { type: 'string' } }, required: ['url', 'event'] }
+      })
+    }
+  );
+  assert.equal(badUrlRes.ok, false);
+  assert.equal(badUrlRes.status, 'error');
+  assert.ok(/Solo se permite HTTPS/i.test(badUrlRes.error));
+
+  // 14b) Jina Reader conserva https:// sin codificar slashes
+  const jinaInterp = interpolateEndpoint('https://r.jina.ai/{url}', { url: 'https://example.com/docs/intro' });
+  assert.equal(jinaInterp.url, 'https://r.jina.ai/https://example.com/docs/intro');
+
+  // 14c) HTTP 204 No Content con content-type application/json no lanza SyntaxError
+  const noContentRes = await executeConnector(
+    { connector_id: 'ping-204', args: {} },
+    {
+      getConnector: async () => ({ id: 'ping-204', name: 'Ping', transport: 'http', endpoint: 'https://api.github.com/zen', method: 'GET', inputSchema: {} }),
+      fetchImpl: async () => new Response(null, { status: 204, headers: { 'content-type': 'application/json' } })
+    }
+  );
+  assert.equal(noContentRes.ok, true);
+
+  // 14d) Notion >2000 chars divide contenido en múltiples bloques <= 2000 chars
+  let notionBody = null;
+  const longNotionRes = await executeConnector(
+    { connector_id: 'notion_create_page', args: { title: 'Brief Largo', content: 'A'.repeat(4200), parent_page_id: 'p-1' }, confirmed: true },
+    {
+      getConnector: async () => ({
+        id: 'notion_create_page',
+        name: 'Notion Crear',
+        transport: 'proxy',
+        endpoint: 'https://api.notion.com/v1/pages',
+        method: 'POST',
+        headers: { 'Notion-Version': '2022-06-28' },
+        authRef: 'notion',
+        consequentialHint: true,
+        inputSchema: { type: 'object', properties: { title: { type: 'string' }, content: { type: 'string' }, parent_page_id: { type: 'string' } }, required: ['title'] }
+      }),
+      getCredential: async () => ({ id: 'notion', scheme: 'bearer', token: 'ntn_secret_123' }),
+      fetchImpl: async (_u, init) => {
+        notionBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({ id: 'pg-2' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+    }
+  );
+  assert.equal(longNotionRes.ok, true);
+  assert.ok(notionBody.children.length >= 3, 'Contenido >4000 chars debe dividirse en >=3 bloques');
+  assert.ok(notionBody.children.every(b => b.paragraph.rich_text[0].text.content.length <= 2000));
+
+  // 14e) Esquemas Brave (X-Subscription-Token), Unsplash (Client-ID) y Trello (key+token)
+  let capturedHeaders = null;
+  let capturedUrl = '';
+  await executeConnector(
+    { connector_id: 'brave-web-search', args: { query: 'ia', count: 3 } },
+    {
+      getConnector: async () => ({
+        id: 'brave-web-search', name: 'Brave', transport: 'http',
+        endpoint: 'https://api.search.brave.com/res/v1/web/search?q={query}&count={count}',
+        method: 'GET', authRef: 'brave', authScheme: 'header', authHeaderName: 'X-Subscription-Token', inputSchema: {}
+      }),
+      getCredential: async () => ({ id: 'brave', scheme: 'bearer', token: 'BSA_token_12345' }),
+      fetchImpl: async (u, init) => { capturedUrl = u; capturedHeaders = init.headers; return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); }
+    }
+  );
+  assert.equal(capturedHeaders['X-Subscription-Token'], 'BSA_token_12345');
+
+  await executeConnector(
+    { connector_id: 'trello-create-card', args: { idList: 'L1', name: 'Tarea', desc: '' }, confirmed: true },
+    {
+      getConnector: async () => ({
+        id: 'trello-create-card', name: 'Trello', transport: 'http',
+        endpoint: 'https://api.trello.com/1/cards?idList={idList}&name={name}&desc={desc}',
+        method: 'POST', authRef: 'trello', authScheme: 'trello-query', inputSchema: {}
+      }),
+      getCredential: async () => ({ id: 'trello', scheme: 'trello-query', token: 'mykey:mytoken123' }),
+      fetchImpl: async u => { capturedUrl = u; return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }); }
+    }
+  );
+  assert.ok(capturedUrl.includes('key=mykey') && capturedUrl.includes('token=mytoken123'));
+  console.log('✅ Test 14 OK: Regresiones de vault-executor (URL segura, 204, Jina, Notion >2000, Brave/Trello) verificadas');
+}
+
+// 15. Regresiones de UI/Core: CCR sintaxis parseable, Quirks Mode en Computadora, FS_WRITE con ]], worker CORS y formato tokens
+{
+  const ccr = await compressReversible('Texto largo '.repeat(120), { threshold: 500, previewChars: 200, label: 'reg' });
+  const parsedCcrCalls = parseMetaToolCalls(ccr.text);
+  assert.equal(parsedCcrCalls.length, 1, 'El hint CCR debe ser directamente parseable por parseMetaToolCalls');
+  assert.equal(parsedCcrCalls[0].name, 'read_ccr');
+  assert.equal(parsedCcrCalls[0].args.ccrId, ccr.ccrId);
+
+  const injected = injectBridgeScript('<!doctype html><html><head><title>App</title></head><body>OK</body></html>', '<script>1<\/script>');
+  assert.ok(injected.startsWith('<!doctype html>'), '<!doctype html> debe quedar primero para evitar Quirks Mode');
+
+  const writes = extractFsWriteCommands('[[FS_WRITE: src/app.js | const x = arr[i[0]];\nconsole.log(x);]]');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].fname, 'src/app.js');
+  assert.ok(writes[0].content.includes('arr[i[0]]'));
+
+  assert.equal(formatCompactTokens(15400), '15k');
+  assert.equal(formatCompactTokens(1500), '1.5k');
+
+  // worker.js bloquea orígenes no autorizados y hosts privados (anti-SSRF)
+  const badOrigin = await workerHandler.fetch(new Request('https://w.dev/?url=https://api.notion.com/v1/search', {
+    headers: { Origin: 'https://evil.attacker.example' }
+  }));
+  assert.equal(badOrigin.status, 403);
+
+  const ssrfReq = await workerHandler.fetch(new Request('https://w.dev/?url=https://127.0.0.1/secret', {
+    headers: { Origin: 'https://miqueas80.github.io' }
+  }));
+  assert.equal(ssrfReq.status, 403);
+
+  const optReq = await workerHandler.fetch(new Request('https://w.dev/?url=https://api.notion.com/v1/search', {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://miqueas80.github.io' }
+  }));
+  assert.equal(optReq.status, 204);
+  assert.ok(optReq.headers.get('Access-Control-Allow-Methods').includes('PATCH'));
+  console.log('✅ Test 15 OK: CCR parseable, sin Quirks Mode, FS_WRITE con ]], worker anti-SSRF y formatCompactTokens verificados');
+}
+
+console.log('\n🎉 Todas las pruebas de la Bóveda y regresiones de Mis Dots pasaron.');

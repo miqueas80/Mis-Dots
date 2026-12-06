@@ -42,7 +42,7 @@ export function extractTokensFromUsage(usage, fallbackChars = 0) {
 export function formatCompactTokens(n) {
   const v = Math.max(0, Math.round(Number(n || 0)));
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 1 : 1)}k`;
+  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`;
   return String(v);
 }
 

@@ -1,15 +1,22 @@
 // Service Worker para Mis Dots Studio (GitHub Pages / PWA Offline)
-const CACHE_NAME = 'mis-dots-studio-v38';
+const CACHE_NAME = 'mis-dots-studio-v39';
 const APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
+  './css/studio.css',
   './css/spider-ui.css',
   './catalog/manifest.json',
   './catalog/core-connectors.json',
-  './catalog/bulk-connectors.json',
-  './catalog/skills-pack.json',
+  './catalog/core-skills.json',
   './js/config.js',
+  './js/safe-calc.js',
+  './js/state.js',
+  './js/providers.js',
+  './js/agent-tools.js',
+  './js/computer.js',
+  './js/voice-call.js',
+  './js/studio-ui.js',
   './js/spider-context-engine.js',
   './js/token-budget-tracker.js',
   './js/vault-db.js',
@@ -32,12 +39,7 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => cache.addAll(APP_SHELL))
-      .then(() => {
-        // Activar también las actualizaciones inmediatamente. Antes las nuevas
-        // versiones quedaban esperando indefinidamente en móviles sin botón
-        // visible para solicitar SKIP_WAITING.
-        return self.skipWaiting();
-      })
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -62,12 +64,23 @@ self.addEventListener('fetch', event => {
   event.respondWith(
     fetch(req)
       .then(res => {
-        if (res && res.status === 200) {
+        if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
         }
         return res;
       })
-      .catch(() => caches.match(req).then(cached => cached || caches.match('./index.html')))
+      .catch(async () => {
+        const cached = await caches.match(req);
+        if (cached) return cached;
+        if (req.mode === 'navigate') {
+          return caches.match('./index.html');
+        }
+        return new Response('Sin conexión y recurso no disponible en caché.', {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      })
   );
 });

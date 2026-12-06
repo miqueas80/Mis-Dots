@@ -9,6 +9,7 @@
 
 import {
   STORES,
+  closeVaultDB,
   ensureStarterCatalog,
   hydrateNativeCatalog,
   getVaultCounts,
@@ -22,7 +23,7 @@ import {
 import { vaultSearch } from './vault-search.js';
 import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool, formatMetaToolObservation } from './agent-loop.js';
 import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF, GOOGLE_OAUTH_SCOPES } from './config.js';
-import { assembleTurn } from './spider-context-engine.js';
+import { assembleTurn, trySerializeTabular, compressReversible, estimateTokens } from './spider-context-engine.js';
 import { tokenBudgetTracker, formatCompactTokens } from './token-budget-tracker.js';
 
 let cachedCounts = { connectors: 0, skills: 0, credentials: 0 };
@@ -56,10 +57,13 @@ export function connectGoogleOAuth({ scopes = GOOGLE_OAUTH_SCOPES, prompt = '' }
       reject(err);
       return;
     }
+    let settled = false;
     const client = oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: scopes || GOOGLE_OAUTH_SCOPES,
       callback: async resp => {
+        if (settled) return;
+        settled = true;
         if (resp?.error || !resp?.access_token) {
           reject(new Error(resp?.error_description || resp?.error || 'Autorización de Google cancelada'));
           return;
@@ -78,6 +82,16 @@ export function connectGoogleOAuth({ scopes = GOOGLE_OAUTH_SCOPES, prompt = '' }
         hideAuthRequiredBanner();
         if (modalEl && modalEl.open) renderVaultModal();
         resolve({ ok: true, expires_at: expiresAt });
+      },
+      error_callback: err => {
+        if (settled) return;
+        settled = true;
+        const msg = err?.type === 'popup_closed'
+          ? 'Ventana de autorización cerrada por el usuario.'
+          : (err?.type === 'popup_failed_to_open'
+            ? 'El navegador bloqueó el popup de Google. Habilitá ventanas emergentes e intentá de nuevo.'
+            : (err?.message || 'Error en la autorización de Google.'));
+        reject(new Error(msg));
       }
     });
     client.requestAccessToken(prompt ? { prompt } : {});
@@ -183,7 +197,15 @@ export async function runVaultMetaToolsFromReply(reply, { defaultProxyUrl = '', 
     if (call.name === 'execute_connector' && res?.errorCode === 'auth_required') {
       showAuthRequiredBanner(res);
     }
-    observations.push(formatMetaToolObservation(call.name, res));
+    let obsText = formatMetaToolObservation(call.name, res);
+    if (call.name === 'search_vault' && res?.results?.length) {
+      const tab = trySerializeTabular(res.results, 'vault_hits');
+      const ccr = await compressReversible(tab.text, { threshold: 1100, previewChars: 550, label: 'search_vault' });
+      obsText = `Resultados search_vault (${res.count} en ${res.elapsedMs} ms):\n${ccr.text}`;
+      const saved = (tab.savedChars || 0) + (ccr.savedChars || 0);
+      if (saved > 0) tokenBudgetTracker.recordSpiderSavings(estimateTokens(' '.repeat(saved)));
+    }
+    observations.push(obsText);
   }
   return observations;
 }
@@ -262,33 +284,42 @@ function showAuthRequiredBanner(authResult) {
 
 /**
  * Diálogo de confirmación explícita para acciones consecuentes (consequentialHint: true).
+ * Usa una cola secuencial para evitar colisiones (InvalidStateError) cuando corren varios Dots en paralelo.
  */
+let confirmQueue = Promise.resolve();
+
 export function requestConsequentialConfirmation(action) {
-  ensureModalsMounted();
-  return new Promise(resolve => {
-    const titleEl = confirmEl.querySelector('[data-confirm-title]');
-    const metaEl = confirmEl.querySelector('[data-confirm-meta]');
-    const argsEl = confirmEl.querySelector('[data-confirm-args]');
-    const btnOk = confirmEl.querySelector('[data-confirm-ok]');
-    const btnCancel = confirmEl.querySelector('[data-confirm-cancel]');
+  const runSingle = () => {
+    ensureModalsMounted();
+    return new Promise(resolve => {
+      const titleEl = confirmEl.querySelector('[data-confirm-title]');
+      const metaEl = confirmEl.querySelector('[data-confirm-meta]');
+      const argsEl = confirmEl.querySelector('[data-confirm-args]');
+      const btnOk = confirmEl.querySelector('[data-confirm-ok]');
+      const btnCancel = confirmEl.querySelector('[data-confirm-cancel]');
 
-    titleEl.textContent = action.name || action.connector_id;
-    metaEl.textContent = `${action.method || 'POST'} · ${action.transport || 'http'}${action.summary ? ` — ${action.summary}` : ''}`;
-    argsEl.textContent = JSON.stringify(action.args || {}, null, 2);
+      titleEl.textContent = action.name || action.connector_id;
+      metaEl.textContent = `${action.method || 'POST'} · ${action.transport || 'http'}${action.summary ? ` — ${action.summary}` : ''}`;
+      argsEl.textContent = JSON.stringify(action.args || {}, null, 2);
 
-    const cleanup = answer => {
-      btnOk.onclick = null;
-      btnCancel.onclick = null;
-      confirmEl.oncancel = null;
-      if (confirmEl.open) confirmEl.close();
-      resolve(answer);
-    };
+      const cleanup = answer => {
+        btnOk.onclick = null;
+        btnCancel.onclick = null;
+        confirmEl.oncancel = null;
+        if (confirmEl.open) confirmEl.close();
+        resolve(answer);
+      };
 
-    btnOk.onclick = () => cleanup(true);
-    btnCancel.onclick = () => cleanup(false);
-    confirmEl.oncancel = e => { e.preventDefault(); cleanup(false); };
-    confirmEl.showModal();
-  });
+      btnOk.onclick = () => cleanup(true);
+      btnCancel.onclick = () => cleanup(false);
+      confirmEl.oncancel = e => { e.preventDefault(); cleanup(false); };
+      if (!confirmEl.open) confirmEl.showModal();
+    });
+  };
+
+  const resultPromise = confirmQueue.then(runSingle, runSingle);
+  confirmQueue = resultPromise.catch(() => {});
+  return resultPromise;
 }
 
 function ensureModalsMounted() {
@@ -444,7 +475,9 @@ function renderExploreTab(container) {
               type: 'button',
               className: 'px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[10px] whitespace-nowrap',
               text: googleConnState.expired ? 'Renovar Google' : 'Conectar con Google',
-              onClick: () => connectGoogleOAuth({ prompt: googleConnState.expired ? 'consent' : '' }).catch(() => {})
+              onClick: () => connectGoogleOAuth({ prompt: googleConnState.expired ? 'consent' : '' }).catch(err => {
+                latencyLabel.textContent = `❌ ${err.message}`;
+              })
             }))
         : null;
 
@@ -608,7 +641,7 @@ async function renderCredentialsTab(container) {
   });
 
   const googleCard = el('div', {
-    className: 'p-3 rounded-xl bg-blue-500/8 border border-blue-500/30 flex items-center justify-between gap-2'
+    className: 'p-3 rounded-xl bg-blue-500/[0.08] border border-blue-500/30 flex items-center justify-between gap-2'
   }, [
     el('div', { className: 'min-w-0' }, [
       el('div', { className: 'font-semibold text-xs', text: '🌐 Google (Classroom, Drive, Calendar)' }),
@@ -657,8 +690,35 @@ async function renderCredentialsTab(container) {
   }, [
     el('option', { value: 'bearer', text: 'Bearer Token' }),
     el('option', { value: 'header', text: 'Header custom' }),
-    el('option', { value: 'query', text: 'Query param' })
+    el('option', { value: 'query', text: 'Query param' }),
+    el('option', { value: 'client-id', text: 'Client-ID (Unsplash)' }),
+    el('option', { value: 'trello-query', text: 'Trello (key:token)' })
   ]);
+  const headerNameInput = el('input', {
+    type: 'text',
+    placeholder: 'Nombre del header (ej: X-Subscription-Token, X-API-Key)',
+    className: 'hidden w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono'
+  });
+  const queryParamInput = el('input', {
+    type: 'text',
+    placeholder: 'Nombre del query param (ej: api_key)',
+    className: 'hidden w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono'
+  });
+  const syncSchemeFields = () => {
+    headerNameInput.classList.toggle('hidden', schemeSel.value !== 'header');
+    queryParamInput.classList.toggle('hidden', schemeSel.value !== 'query');
+  };
+  schemeSel.addEventListener('change', syncSchemeFields);
+  if (prefillCredentialAuthRef === 'brave') {
+    schemeSel.value = 'header';
+    headerNameInput.value = 'X-Subscription-Token';
+  } else if (prefillCredentialAuthRef === 'unsplash') {
+    schemeSel.value = 'client-id';
+  } else if (prefillCredentialAuthRef === 'trello') {
+    schemeSel.value = 'trello-query';
+  }
+  syncSchemeFields();
+
   const tokenInput = el('input', {
     type: 'password',
     placeholder: 'Token / API Key (se guarda solo localmente en IndexedDB)',
@@ -688,6 +748,8 @@ async function renderCredentialsTab(container) {
       const cred = normalizeCredential({
         id: idInput.value,
         scheme: schemeSel.value,
+        headerName: headerNameInput.value.trim() || (schemeSel.value === 'header' ? 'X-API-Key' : 'Authorization'),
+        queryParam: queryParamInput.value.trim() || 'api_key',
         token: tokenInput.value,
         proxyUrl: proxyInput.value
       });
@@ -704,6 +766,8 @@ async function renderCredentialsTab(container) {
     el('div', { className: 'sm:col-span-2' }, [idInput]),
     schemeSel
   ]));
+  container.appendChild(headerNameInput);
+  container.appendChild(queryParamInput);
   container.appendChild(tokenInput);
   container.appendChild(proxyInput);
   container.appendChild(saveBtn);
@@ -863,6 +927,7 @@ export function mountSpiderBudgetWidget() {
 // Puente global limpio para integración sin bundler con index.html
 window.MisDotsVault = {
   init: initVaultSystem,
+  closeDB: closeVaultDB,
   openModal: openVaultModal,
   openCredentials: openVaultCredentialsTab,
   connectGoogle: connectGoogleOAuth,
