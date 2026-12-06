@@ -1,5 +1,5 @@
 // Service Worker para Mis Dots Studio (GitHub Pages / PWA Offline)
-const CACHE_NAME = 'mis-dots-studio-v26';
+const CACHE_NAME = 'mis-dots-studio-v27';
 const APP_SHELL = [
   './',
   './index.html',

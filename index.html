@@ -3309,7 +3309,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     const list = $('dotWorldList');
     if (!list) return;
     const dots = state.dots || [];
-    list.innerHTML = dots.length ? dots.map(dot => `<button type="button" class="dot-world-card ${dot.id === state.activeDotId ? 'is-active' : ''}" style="--card-color:${dot.color}" onclick="selectDotFromWorld('${dot.id}')"><img src="${esc(getDotAvatar(dot))}" alt=""><span><strong>${esc(dot.name)}</strong><span>${esc(dot.role || 'Agente')} · ${dotWorldStatus(dot)}</span></span></button>`).join('') : '<div class="dot-world-empty">Todavía no hay Dots para mostrar.</div>';
+    list.innerHTML = dots.length ? dots.map(dot => { const info = dotWorldRun(dot); return `<button type="button" class="dot-world-card ${dot.id === state.activeDotId ? 'is-active' : ''}" style="--card-color:${dot.color}" onclick="selectDotFromWorld('${dot.id}')"><img src="${esc(getDotAvatar(dot))}" alt=""><span><strong>${esc(dot.name)}</strong><span>${esc(dot.role || 'Agente')} · ${esc(info.phase)}${info.elapsed ? ` · ${esc(info.elapsed)}` : ''}</span>${info.title ? `<small>${esc(info.title)}</small>` : ''}</span></button>`; }).join('') : '<div class="dot-world-empty">Todavía no hay Dots para mostrar.</div>';
     const busy = dots.filter(d => dotWorldRun(d).busy).length;
     if ($('dotWorldChipReady')) $('dotWorldChipReady').textContent = `${dots.length - busy} disponible${dots.length - busy === 1 ? '' : 's'}`;
     if ($('dotWorldChipBusy')) $('dotWorldChipBusy').textContent = `${busy} trabajando`;
@@ -3452,6 +3452,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 
     setInterval(() => {
       if ($('activityModal')?.open) renderActivityPanel();
+      if ($('dotWorldModal')?.open) renderDotWorld();
     }, 1000);
 
     // Registro seguro de Service Worker

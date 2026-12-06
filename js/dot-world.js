@@ -324,7 +324,7 @@ class DotCharacter {
     this.label.renderOrder = 30;
     this.group.add(this.label);
 
-    this.statusMat = new THREE.SpriteMaterial({ map: makeStatusLabel(this.phase, this.statusColor()), transparent: true, depthTest: false });
+    this.statusMat = new THREE.SpriteMaterial({ map: makeStatusLabel(this.displayStatus(), this.statusColor()), transparent: true, depthTest: false });
     this.statusLabel = new THREE.Sprite(this.statusMat);
     this.statusLabel.scale.set(1.38, 0.26, 1);
     this.statusLabel.position.set(0, 1.45, 0);
@@ -385,10 +385,14 @@ class DotCharacter {
     this.title = data.title || '';
     this.elapsed = data.elapsed || '';
     this.delegated = Boolean(data.delegated);
-    const nextMap = makeStatusLabel(this.phase, this.statusColor());
+    const nextMap = makeStatusLabel(this.displayStatus(), this.statusColor());
     this.statusMat.map?.dispose();
     this.statusMat.map = nextMap;
     this.statusMat.needsUpdate = true;
+  }
+
+  displayStatus() {
+    return this.busy && this.elapsed ? `${this.phase} · ${this.elapsed}` : this.phase;
   }
 
   statusColor() {
