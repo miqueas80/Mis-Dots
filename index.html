@@ -425,9 +425,20 @@
         <button id="btnDownloadArtifact" onclick="downloadArtifact()" title="Descargar archivo" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
         </button>
+        <button id="btnReloadArtifact" onclick="reloadComputerPreview()" title="Actualizar vista previa" class="hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8.1 8.1 0 0 0-14.5-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 14.5 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>
+        </button>
         <button onclick="toggleComputerPanel(false)" title="Cerrar panel" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
+      </div>
+    </div>
+
+    <div id="computerRunStatus" class="hidden px-3 py-2 border-b border-indigo-500/20 bg-indigo-500/5 text-xs">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse flex-none"></span>
+        <div class="min-w-0 flex-1"><div id="computerRunTitle" class="font-semibold text-indigo-600 dark:text-indigo-300">Trabajando…</div><div id="computerRunText" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Preparando resultado</div></div>
+        <button type="button" onclick="cancelCurrentComputerRun()" class="px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10 flex-none">Detener</button>
       </div>
     </div>
 
@@ -435,8 +446,8 @@
       <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center mb-3">
         <svg class="w-6 h-6 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
       </div>
-      <p class="text-sm font-semibold text-slate-600 dark:text-slate-300">Workspace listo para ejecutar</p>
-      <p class="text-xs max-w-xs mt-1">Cuando tu Dot escriba código HTML, una app interactiva o un documento estructurado, aparecerá acá en vivo.</p>
+      <p id="computerEmptyTitle" class="text-sm font-semibold text-slate-600 dark:text-slate-300">Workspace listo para ejecutar</p>
+      <p id="computerEmptyText" class="text-xs max-w-xs mt-1">Cuando tu Dot escriba código HTML, una app interactiva o un documento estructurado, aparecerá acá en vivo.</p>
     </div>
 
     <div id="computerViewport" class="flex-1 flex flex-col min-h-0 hidden">
@@ -1445,6 +1456,7 @@
 
     $('sendIcon').classList.toggle('hidden', threadBusy);
     $('stopIcon').classList.toggle('hidden', !threadBusy);
+    renderComputerStatus();
   }
 
   function renderMarkdown(src) {
@@ -1500,6 +1512,7 @@
     sel.classList.toggle('hidden', artifacts.length === 0);
     $('btnCopyArtifact').classList.toggle('hidden', artifacts.length === 0);
     $('btnDownloadArtifact').classList.toggle('hidden', artifacts.length === 0);
+    $('btnReloadArtifact').classList.toggle('hidden', artifacts.length === 0);
     if (artifacts.length > 0) {
       if (activeArtifactIndex < 0 || activeArtifactIndex >= artifacts.length) {
         activeArtifactIndex = artifacts.length - 1;
@@ -1509,6 +1522,34 @@
     } else {
       $('computerEmpty').classList.remove('hidden');
       $('computerViewport').classList.add('hidden');
+    }
+    renderComputerStatus();
+  }
+
+  function renderComputerStatus() {
+    const bar = $('computerRunStatus');
+    const title = $('computerRunTitle');
+    const text = $('computerRunText');
+    const emptyTitle = $('computerEmptyTitle');
+    const emptyText = $('computerEmptyText');
+    if (!bar || !title || !text || !emptyTitle || !emptyText) return;
+    const run = getActiveRun();
+    const dot = getActiveDot();
+    const lastMessage = getActiveThread()?.messages?.at(-1);
+    bar.classList.toggle('hidden', !run);
+    if (run) {
+      title.textContent = `${dot.name} está trabajando`;
+      text.textContent = `${run.phase || 'Preparando'} · ${formatElapsed(run.startedAt)}`;
+      if (!artifacts.length) {
+        emptyTitle.textContent = 'Tu Dot está trabajando…';
+        emptyText.textContent = 'La vista previa aparecerá acá cuando termine de generar el primer resultado.';
+      }
+    } else if (!artifacts.length && lastMessage?.error) {
+      emptyTitle.textContent = 'La ejecución terminó con un error';
+      emptyText.textContent = 'Abrí la Consola o pedile a tu Dot que revise y repare el resultado.';
+    } else if (!artifacts.length) {
+      emptyTitle.textContent = 'Workspace listo para ejecutar';
+      emptyText.textContent = 'Cuando tu Dot escriba código HTML, una app interactiva o un documento estructurado, aparecerá acá en vivo.';
     }
   }
 
@@ -1532,6 +1573,7 @@
     } else {
       $('previewFrame').srcdoc = `${bridgeScript}<pre style="font-family:monospace;padding:16px;white-space:pre-wrap">${esc(art.code)}</pre>`;
     }
+    renderComputerStatus();
   }
 
   function renderChat() {
@@ -2568,6 +2610,19 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       updateReloading = true;
       navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
     }
+  };
+  window.cancelCurrentComputerRun = () => {
+    const run = getActiveRun();
+    if (!run) return;
+    try { run.controller.abort(); } catch {}
+    toast('Tarea detenida');
+  };
+  window.reloadComputerPreview = () => {
+    const frame = $('previewFrame');
+    if (!frame || !artifacts[activeArtifactIndex]) return;
+    const src = frame.srcdoc;
+    frame.srcdoc = '';
+    requestAnimationFrame(() => { frame.srcdoc = src; });
   };
   window.selectDot = id => {
     state.activeDotId = id;
