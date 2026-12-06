@@ -137,6 +137,50 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
+
+  /* Casa de Dots 3D — canvas WebGL (Three.js local) */
+  .dot-world-dialog { width: min(97vw, 1180px); max-width: none; height: min(93vh, 800px); padding: 0; overflow: hidden; background: #0b1220; color: #e5eefb; border: 1px solid rgba(148,163,184,.24); border-radius: 24px; box-shadow: 0 30px 90px rgba(2,6,23,.6); }
+  .dot-world-dialog::backdrop { background: rgba(2,6,23,.8); backdrop-filter: blur(8px); }
+  .dot-world-shell { height: 100%; display: flex; flex-direction: column; }
+  .dot-world-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding: 13px 18px; background: linear-gradient(135deg,#17243a,#101827); border-bottom:1px solid rgba(148,163,184,.18); }
+  .dot-world-kicker { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:#94a3b8; font-weight:800; }
+  .dot-world-title { font-size:17px; font-weight:800; letter-spacing:-.02em; }
+  .dot-world-actions { display:flex; align-items:center; gap:6px; }
+  .dot-world-btn { border:1px solid rgba(148,163,184,.23); background:rgba(255,255,255,.07); color:#dbeafe; border-radius:10px; padding:7px 10px; font-size:11px; font-weight:700; cursor:pointer; transition:transform .16s ease,background .16s ease; }
+  .dot-world-btn:hover { transform:translateY(-1px); background:rgba(255,255,255,.14); }
+  .dot-world-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 236px; }
+  .dot-world-stage { min-height:0; position:relative; overflow:hidden; background: radial-gradient(circle at 50% 20%,#2a405c 0,#121d2e 62%,#080e18 100%); }
+  #dotWorldCanvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; outline:none; }
+  #dotWorldCanvas:active { cursor:grabbing; }
+  .dot-world-loading { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:rgba(8,14,24,.82); z-index:5; color:#cbd5e1; font-size:12px; transition:opacity .25s ease; }
+  .dot-world-loading.is-hidden { opacity:0; visibility:hidden; pointer-events:none; }
+  .dot-world-spinner { width:34px;height:34px;border-radius:50%;border:3px solid rgba(148,163,184,.25);border-top-color:#a78bfa;animation:dot-world-spin .8s linear infinite; }
+  @keyframes dot-world-spin { to { transform:rotate(360deg); } }
+  .dot-world-hud { position:absolute; left:14px; top:12px; display:flex; gap:6px; flex-wrap:wrap; pointer-events:none; }
+  .dot-world-chip { display:inline-flex; align-items:center; gap:5px; padding:5px 9px; border-radius:999px; background:rgba(8,14,24,.66); border:1px solid rgba(148,163,184,.24); color:#dbeafe; font-size:10px; font-weight:700; backdrop-filter:blur(8px); }
+  .dot-world-chip i { width:6px;height:6px;border-radius:50%;background:#34d399;display:inline-block; }
+  .dot-world-chip.busy i { background:#a78bfa; box-shadow:0 0 8px #a78bfa; }
+  .dot-world-tip { position:absolute;left:14px;bottom:12px;padding:7px 10px;border-radius:10px;background:rgba(8,14,24,.66);border:1px solid rgba(148,163,184,.22);font-size:10px;color:#cbd5e1;backdrop-filter:blur(8px);pointer-events:none; }
+  .dot-world-panel { padding:15px;background:#101827;border-left:1px solid rgba(148,163,184,.18);overflow:auto; }
+  .dot-world-panel h3{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#94a3b8;margin:0 0 10px}
+  .dot-world-list{display:flex;flex-direction:column;gap:8px}
+  .dot-world-card{display:flex;align-items:center;gap:8px;padding:8px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid transparent;text-align:left;color:#e2e8f0;cursor:pointer;transition:border-color .15s ease,background .15s ease}
+  .dot-world-card:hover,.dot-world-card.is-active{border-color:var(--card-color,#818cf8);background:rgba(129,140,248,.12)}
+  .dot-world-card img{width:35px;height:35px;object-fit:contain}
+  .dot-world-card strong{font-size:11px;display:block}
+  .dot-world-card span{font-size:10px;color:#94a3b8;display:block;margin-top:2px}
+  .dot-world-empty{padding:14px 5px;color:#94a3b8;font-size:11px;line-height:1.5}
+  .dot-world-legend{margin-top:16px;padding:11px;border-radius:12px;background:rgba(99,102,241,.1);border:1px solid rgba(129,140,248,.2);font-size:10px;line-height:1.5;color:#c7d2fe}
+  .dot-world-legend strong{display:block;color:#e0e7ff;margin-bottom:3px}
+  @media (max-width:760px){
+    .dot-world-body{grid-template-columns:1fr}
+    .dot-world-panel{max-height:172px;border-left:0;border-top:1px solid rgba(148,163,184,.18)}
+    .dot-world-stage{min-height:360px}
+    .dot-world-tip{display:none}
+    .dot-world-head{padding:10px 12px}
+    .dot-world-title{font-size:15px}
+  }
+
 </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-[#0d1117] dark:text-slate-100 font-sans antialiased select-none sm:select-auto">
@@ -246,6 +290,11 @@
         <button id="btnVoiceCall" onclick="openVoiceCallModal()" title="Iniciar llamada de voz en tiempo real con el Dot activo" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
           <span class="hidden sm:inline">Llamar</span>
+        </button>
+
+        <button id="btnWorld" onclick="openDotWorld()" title="Abrir la Casa de Dots" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-violet-400/40 bg-violet-500/10 text-violet-600 dark:text-violet-300 hover:bg-violet-500/20 text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5M9 20v-5h6v5"/><path d="M17 6V3h2v4"/></svg>
+          <span class="hidden sm:inline">Casa 3D</span>
         </button>
 
         <button id="btnComputer" onclick="toggleComputerPanel()" title="Computadora del Dot (Vista previa y código)" class="relative px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-xs font-medium flex items-center gap-1.5 hover:border-indigo-400 transition">
@@ -399,6 +448,33 @@
 <div id="toast" role="status" class="fixed left-1/2 bottom-24 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium shadow-lg hidden"></div>
 
 <!-- MODAL 1: BÓVEDA DE APIS Y FAILOVER -->
+<dialog id="dotWorldModal" class="dot-world-dialog">
+  <div class="dot-world-shell">
+    <div class="dot-world-head">
+      <div><div class="dot-world-kicker">Neighborhood · Mis Dots</div><div class="dot-world-title">La Casa de Dots</div></div>
+      <div class="dot-world-actions">
+        <button type="button" class="dot-world-btn" onclick="rotateDotWorld('left')" title="Girar cámara a la izquierda">◀</button>
+        <button type="button" class="dot-world-btn" onclick="rotateDotWorld('right')" title="Girar cámara a la derecha">▶</button>
+        <button type="button" class="dot-world-btn" onclick="focusActiveDotWorld()" title="Acercarse al Dot activo">Acercar</button>
+        <button type="button" class="dot-world-btn" onclick="resetDotWorldCamera()" title="Volver a la vista general">General</button>
+        <button type="button" class="dot-world-btn" onclick="document.getElementById('dotWorldModal').close()" aria-label="Cerrar">✕</button>
+      </div>
+    </div>
+    <div class="dot-world-body">
+      <div id="dotWorldStage" class="dot-world-stage">
+        <canvas id="dotWorldCanvas" aria-label="Casa de Dots en 3D"></canvas>
+        <div id="dotWorldLoading" class="dot-world-loading"><div class="dot-world-spinner"></div><span>Armando la casa 3D…</span></div>
+        <div class="dot-world-hud">
+          <span class="dot-world-chip"><i></i><span id="dotWorldChipReady">0 disponibles</span></span>
+          <span class="dot-world-chip busy"><i></i><span id="dotWorldChipBusy">0 trabajando</span></span>
+        </div>
+        <div class="dot-world-tip">Arrastrá para orbitar · rueda para acercar · clic en un Dot para hablarle</div>
+      </div>
+      <aside class="dot-world-panel"><h3>Tu equipo</h3><div id="dotWorldList" class="dot-world-list"></div><div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y teclean en sus escritorios cuando tienen una tarea. El rombo violeta marca al Dot activo.</div></aside>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="globalSettingsModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
   <div class="p-5 space-y-4">
     <div class="flex items-center justify-between">
@@ -1261,6 +1337,7 @@
       : (otherBusyDots.length ? `Listo · ${otherBusyDots.map(d => '@' + d.name).join(', ')} trabajando` : 'Listo');
     $('headerThreadTitle').textContent = th.title || 'Conversación';
     $('headerAvatar').classList.toggle('busy', threadBusy || dotBusy);
+    if ($('dotWorldModal')?.open) renderDotWorld();
 
     const configured = getConfiguredProviders();
     const hasKey = configured.length > 0;
@@ -3009,6 +3086,51 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     $('voiceCallModal').close();
   };
 
+
+  // ---------- CASA DE DOTS 3D ----------
+  function dotWorldStatus(dot) { return isDotBusy(dot.id) ? 'Trabajando…' : 'Disponible'; }
+  function dotWorldPayload() {
+    return {
+      dots: (state.dots || []).map(d => ({ id: d.id, name: d.name, role: d.role, color: d.color, busy: isDotBusy(d.id) })),
+      activeId: state.activeDotId
+    };
+  }
+  function renderDotWorld() {
+    const list = $('dotWorldList');
+    if (!list) return;
+    const dots = state.dots || [];
+    list.innerHTML = dots.length ? dots.map(dot => `<button type="button" class="dot-world-card ${dot.id === state.activeDotId ? 'is-active' : ''}" style="--card-color:${dot.color}" onclick="selectDotFromWorld('${dot.id}')"><img src="${esc(getDotAvatar(dot))}" alt=""><span><strong>${esc(dot.name)}</strong><span>${esc(dot.role || 'Agente')} · ${dotWorldStatus(dot)}</span></span></button>`).join('') : '<div class="dot-world-empty">Todavía no hay Dots para mostrar.</div>';
+    const busy = dots.filter(d => isDotBusy(d.id)).length;
+    if ($('dotWorldChipReady')) $('dotWorldChipReady').textContent = `${dots.length - busy} disponible${dots.length - busy === 1 ? '' : 's'}`;
+    if ($('dotWorldChipBusy')) $('dotWorldChipBusy').textContent = `${busy} trabajando`;
+    if (window.DotWorld) window.DotWorld.sync(dotWorldPayload());
+  }
+  function openDotWorldNow() {
+    if (!window.DotWorld) return false;
+    $('dotWorldLoading')?.classList.add('is-hidden');
+    window.DotWorld.open(dotWorldPayload());
+    return true;
+  }
+  window.openDotWorld = () => {
+    renderDotWorld();
+    $('dotWorldModal').showModal();
+    if (!openDotWorldNow()) {
+      $('dotWorldLoading')?.classList.remove('is-hidden');
+      window._dotWorldPending = true;
+    }
+  };
+  window.addEventListener('dotworld-ready', () => {
+    if (window._dotWorldPending && $('dotWorldModal')?.open) {
+      window._dotWorldPending = false;
+      openDotWorldNow();
+    }
+  });
+  window.rotateDotWorld = direction => window.DotWorld?.rotate(direction);
+  window.resetDotWorldCamera = () => window.DotWorld?.setCameraPreset?.(0.62, 0.96, 18);
+  window.focusActiveDotWorld = () => window.DotWorld?.focus(state.activeDotId);
+  window.selectDotFromWorld = id => { selectDot(id); renderDotWorld(); };
+  document.getElementById('dotWorldModal').addEventListener('close', () => window.DotWorld?.close());
+
   // ---------- INICIALIZACIÓN ----------
   async function init() {
     try {
@@ -3135,6 +3257,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   init();
 })();
 </script>
+<script type="module" src="./js/dot-world.js"></script>
 <script type="module" src="./js/vault-ui.js"></script>
 </body>
 </html>
