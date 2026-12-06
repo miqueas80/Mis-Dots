@@ -409,6 +409,13 @@ class DotCharacter {
     return [this.home.x, this.home.z];
   }
 
+  workStyle() {
+    if (!this.workTarget || Math.hypot(this.workTarget[0] - this.home.x, this.workTarget[1] - this.home.z) < 0.3) return 'desk';
+    if (this.delegated || /^Delegando/i.test(this.phase)) return 'meeting';
+    if (/investig|buscar|fuente|an[aá]lisis|leyendo/i.test(`${this.title} ${this.phase}`)) return 'research';
+    return 'planning';
+  }
+
   statusColor() {
     if (!this.busy) return '#64748b';
     if (this.delegated || /^Delegando/i.test(this.phase)) return '#f59e0b';
@@ -488,14 +495,16 @@ class DotCharacter {
       }
     }
 
-    // Sentarse / pararse
-    this.sit = damp(this.sit, this.state === 'type' ? 1 : 0, 7, dt);
-    const baseY = this.state === 'type' ? 0.12 : 0;
+    // Sentarse en el escritorio; trabajar de pie en pizarra, biblioteca o reunión
+    const style = this.workStyle();
+    const seated = this.state === 'type' && style === 'desk';
+    this.sit = damp(this.sit, seated ? 1 : 0, 7, dt);
+    const baseY = seated ? 0.12 : 0;
     pos.y = damp(pos.y, baseY, 6, dt);
 
     // Postura
     const breath = 1 + Math.sin(t * 2 + this.index) * 0.02;
-    if (this.state === 'type') {
+    if (this.state === 'type' && seated) {
       this.group.rotation.y = damp(this.group.rotation.y, 0, 5, dt);
       this.torso.position.y = 0.66 + Math.sin(t * 8) * 0.012;
       const typing = Math.sin(t * 16 + this.index) * 0.5;
@@ -507,6 +516,28 @@ class DotCharacter {
       this.legs[1].rotation.x = -1.2;
       this.body.position.y = 0;
       this.body.scale.set(1, 1 - this.sit * 0.06, 1);
+    } else if (this.state === 'type') {
+      this.body.scale.set(1, breath, 1);
+      this.body.position.y = Math.sin(t * 2.2 + this.index) * 0.018;
+      this.legs[0].rotation.x = damp(this.legs[0].rotation.x, 0, 8, dt);
+      this.legs[1].rotation.x = damp(this.legs[1].rotation.x, 0, 8, dt);
+      const gesture = Math.sin(t * 2.5 + this.index) * 0.12;
+      if (style === 'planning') {
+        this.arms[0].rotation.x = 0.45 + gesture;
+        this.arms[1].rotation.x = -0.22 - gesture;
+        this.arms[0].rotation.z = 0.25;
+        this.arms[1].rotation.z = -0.35;
+      } else if (style === 'research') {
+        this.arms[0].rotation.x = 0.7 + gesture;
+        this.arms[1].rotation.x = 0.7 - gesture;
+        this.arms[0].rotation.z = 0.12;
+        this.arms[1].rotation.z = -0.12;
+      } else {
+        this.arms[0].rotation.x = 0.28 + gesture;
+        this.arms[1].rotation.x = 0.28 - gesture;
+        this.arms[0].rotation.z = 0.48;
+        this.arms[1].rotation.z = -0.48;
+      }
     } else {
       this.body.scale.set(1, breath, 1);
       if (moving) {
@@ -540,7 +571,7 @@ class DotCharacter {
     this.bubble.position.y = 1.62 + Math.sin(t * 2.4 + this.index) * 0.04;
 
     // Glifos y pantalla encendida mientras trabaja
-    this.fx.visible = this.state === 'type' && !/Pensando|Revisando/i.test(this.phase);
+    this.fx.visible = this.state === 'type' && seated && !/Pensando|Revisando/i.test(this.phase);
     if (this.fx.visible) {
       this.fxSprites.forEach((sp, i) => {
         const phase = (t * 0.75 + i * 0.33) % 1;
@@ -550,7 +581,7 @@ class DotCharacter {
       });
     }
     const screen = this.app.monitors?.[this.desk];
-    if (screen) screen.emissiveIntensity = damp(screen.emissiveIntensity, this.state === 'type' ? (/Pensando/i.test(this.phase) ? 0.72 : 1.15) : 0.32, 4, dt);
+    if (screen) screen.emissiveIntensity = damp(screen.emissiveIntensity, seated ? (/Pensando/i.test(this.phase) ? 0.72 : 1.15) : 0.32, 4, dt);
 
     // Rombo activo
     this.plumbob.visible = Boolean(this.active);
