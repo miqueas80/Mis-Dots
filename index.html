@@ -330,6 +330,11 @@
               <span id="scheduleBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-500">0</span>
             </button>
 
+            <button type="button" onclick="closeToolsMenu(); openActivityModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>📡</span> Actividad de Dots</span>
+              <span id="activityBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-500">0</span>
+            </button>
+
             <div class="my-1 border-t border-slate-200/70 dark:border-slate-800"></div>
 
             <div class="spider-menu-section px-1.5 pt-1 pb-1">
@@ -452,6 +457,14 @@
 </div>
 
 <div id="toast" role="status" class="fixed left-1/2 bottom-24 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium shadow-lg hidden"></div>
+
+<div id="updateBanner" class="hidden fixed left-3 right-3 top-[calc(env(safe-area-inset-top,0px)+12px)] z-[70] mx-auto max-w-md rounded-2xl border border-indigo-400/30 bg-white/95 dark:bg-[#161b26]/95 px-3.5 py-3 shadow-2xl backdrop-blur-md">
+  <div class="flex items-center gap-3">
+    <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse flex-none"></span>
+    <div class="min-w-0 flex-1"><div class="text-xs font-bold">Nueva versión disponible</div><div class="text-[11px] text-slate-500 dark:text-slate-400">Actualizá Mis Dots para cargar las últimas mejoras.</div></div>
+    <button type="button" onclick="applyAppUpdate()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex-none">Actualizar</button>
+  </div>
+</div>
 
 <!-- MODAL 1: BÓVEDA DE APIS Y FAILOVER -->
 <dialog id="dotWorldModal" class="dot-world-dialog">
@@ -634,6 +647,17 @@
       <button type="button" onclick="addSchedule()" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold">+ Programar rutina</button>
     </div>
     <div id="schedulesList" class="space-y-1.5 max-h-52 overflow-y-auto text-xs"></div>
+  </div>
+</dialog>
+
+<!-- MODAL 5: PERFIL DEL DOT -->
+<dialog id="activityModal" class="rounded-2xl p-0 w-[94%] max-w-lg bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-4 sm:p-5">
+    <div class="flex items-start justify-between gap-3 mb-4">
+      <div><div class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Centro de actividad</div><h2 class="text-lg font-bold mt-0.5">Qué están haciendo tus Dots</h2><p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Estados en vivo, tareas actuales y acceso rápido a cada equipo.</p></div>
+      <button type="button" onclick="document.getElementById('activityModal').close()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="activityList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5"></div>
   </div>
 </dialog>
 
@@ -984,12 +1008,50 @@
     const th = getActiveThread();
     return th ? activeRuns.get(th.id) : null;
   }
+
+  function setRunPhase(threadId, phase) {
+    const run = activeRuns.get(threadId);
+    if (!run) return;
+    run.phase = phase;
+    run.updatedAt = Date.now();
+    renderActivityPanel();
+  }
+
+  function formatElapsed(startedAt) {
+    const seconds = Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
+    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  }
+
+  function renderActivityPanel() {
+    const list = $('activityList');
+    const badge = $('activityBadge');
+    if (!list || !badge) return;
+    const dots = state.dots || [];
+    const busyCount = dots.filter(d => isDotBusy(d.id)).length;
+    badge.textContent = busyCount;
+    badge.classList.toggle('hidden', busyCount === 0);
+    list.innerHTML = dots.map(dot => {
+      const run = [...activeRuns.values()].find(item => item.dotId === dot.id);
+      const delegated = activeSubDots.get(dot.id) || 0;
+      const busy = Boolean(run || delegated);
+      const thread = run ? state.threads.find(t => t.id === run.threadId) : state.threads.find(t => t.dotId === dot.id);
+      const status = run?.phase || (delegated ? `Delegando ${delegated} tarea${delegated === 1 ? '' : 's'}` : 'Disponible');
+      const detail = run ? `${thread?.title || 'Conversación'} · ${formatElapsed(run.startedAt)}` : (busy ? 'Trabajo iniciado por otro Dot' : 'Sin tareas en ejecución');
+      return `<div class="flex items-center gap-3 p-3 rounded-xl border ${busy ? 'border-indigo-500/30 bg-indigo-500/5' : 'border-slate-200 dark:border-slate-800'}">
+        <span class="relative w-10 h-10 rounded-xl flex items-center justify-center flex-none" style="background:${dot.color}1a; border:1px solid ${dot.color}38"><img src="${esc(getDotAvatar(dot))}" alt="${esc(dot.name)}" class="w-9 h-9 object-contain">${busy ? `<span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ${run ? 'animate-pulse' : ''}"></span>` : ''}</span>
+        <div class="min-w-0 flex-1"><div class="flex items-center gap-2"><strong class="text-sm truncate">${esc(dot.name)}</strong><span class="text-[10px] font-semibold ${busy ? 'text-indigo-500' : 'text-slate-400'}">${esc(status)}</span></div><div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${esc(detail)}</div></div>
+        <div class="flex items-center gap-1.5 flex-none"><button type="button" onclick="selectDot('${dot.id}'); document.getElementById('activityModal').close()" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400">Ver</button>${run ? `<button type="button" onclick="cancelDotActivity('${dot.id}')" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10">Parar</button>` : ''}</div>
+      </div>`;
+    }).join('') || '<div class="text-center text-xs text-slate-400 py-8">Todavía no hay Dots configurados.</div>';
+  }
+
   function setSubDotBusy(dotId, delta) {
     const next = Math.max(0, (activeSubDots.get(dotId) || 0) + delta);
     if (next === 0) activeSubDots.delete(dotId);
     else activeSubDots.set(dotId, next);
     renderSidebar();
     renderHeader();
+    renderActivityPanel();
   }
   let activeArtifactIndex = -1;
   let computerTab = 'preview';
@@ -1320,6 +1382,7 @@
           </button>
         </div>`;
     }).join('');
+    renderActivityPanel();
   }
 
   function renderHeader() {
@@ -2379,7 +2442,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     th.updatedAt = Date.now();
 
     const controller = new AbortController();
-    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id });
+    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id, phase: 'Preparando', startedAt: Date.now() });
     renderSidebar();
     renderHeader();
     if (state.activeThreadId === th.id) renderChat();
@@ -2389,8 +2452,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     try {
       const hasKeys = getConfiguredProviders().length > 0;
       if (!hasKeys) {
+        setRunPhase(th.id, 'Simulando demo');
         await runDemoSimulation(dot, text, reply, onProgress);
       } else {
+        setRunPhase(th.id, 'Pensando');
         const maxSteps = state.cfg.autoMode ? 8 : 1;
         const loopHistory = th.messages.slice(0, -1).filter(m => !m.error);
         for (let step = 0; step < maxSteps; step++) {
@@ -2407,8 +2472,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
             }
           }
           await callModelWithFailover(dot, loopHistory, reply, onProgress, step, { signal: controller.signal });
+          setRunPhase(th.id, 'Ejecutando herramientas');
           const toolCtx = { thread: th, signal: controller.signal, depth: 0, callStack: new Set([dot.id]), insertedSubMessages: false };
           const observations = await executeAgentTools(dot, reply, toolCtx);
+          setRunPhase(th.id, 'Revisando resultado');
           updateMessageInDom(th.id, reply, false);
           if (!observations.length) break;
           loopHistory.push({ role: 'assistant', content: reply.content });
@@ -2423,6 +2490,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     } finally {
       reply._streaming = false;
       activeRuns.delete(th.id);
+      renderActivityPanel();
       if (state.activeThreadId !== th.id) {
         unreadThreads.add(th.id);
         toast(`✓ @${dot.name} terminó su tarea`);
@@ -2477,6 +2545,29 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     const open = show !== undefined ? show : sb.classList.contains('-translate-x-full');
     sb.classList.toggle('-translate-x-full', !open);
     bd.classList.toggle('hidden', !open);
+  };
+  window.openActivityModal = () => {
+    renderActivityPanel();
+    $('activityModal').showModal();
+  };
+  window.cancelDotActivity = dotId => {
+    let cancelled = false;
+    activeRuns.forEach(run => {
+      if (run.dotId === dotId) {
+        try { run.controller.abort(); } catch {}
+        cancelled = true;
+      }
+    });
+    if (cancelled) toast('Tarea detenida');
+    renderActivityPanel();
+  };
+  window.applyAppUpdate = () => {
+    if (!waitingServiceWorker) return;
+    waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+    if (!updateReloading && navigator.serviceWorker) {
+      updateReloading = true;
+      navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    }
   };
   window.selectDot = id => {
     state.activeDotId = id;
@@ -3256,10 +3347,32 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       }
     }, 30000);
 
+    setInterval(() => {
+      if ($('activityModal')?.open) renderActivityPanel();
+    }, 1000);
+
     // Registro seguro de Service Worker
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       fetch('./sw.js', { method: 'HEAD' })
-        .then(r => { if (r.ok) navigator.serviceWorker.register('./sw.js'); })
+        .then(r => {
+          if (!r.ok) return null;
+          return navigator.serviceWorker.register('./sw.js');
+        })
+        .then(reg => {
+          if (!reg) return;
+          const showUpdate = worker => {
+            waitingServiceWorker = worker;
+            $('updateBanner')?.classList.remove('hidden');
+          };
+          if (reg.waiting) showUpdate(reg.waiting);
+          reg.addEventListener('updatefound', () => {
+            const worker = reg.installing;
+            if (!worker) return;
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdate(worker);
+            });
+          });
+        })
         .catch(() => {});
     }
   }
