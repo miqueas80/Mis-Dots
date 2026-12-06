@@ -309,7 +309,7 @@
             <span id="toolsActiveDots" class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
           </button>
 
-          <div id="toolsDropdown" class="hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+          <div id="toolsDropdown" class="tools-dropdown hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
             <button type="button" onclick="closeToolsMenu(); window.MisDotsVault && window.MisDotsVault.openModal()" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
               <span class="flex items-center gap-2 font-medium"><span>🧰</span> Bóveda Conectores & Skills</span>
               <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 font-semibold">Lazy</span>
@@ -332,7 +332,7 @@
 
             <div class="my-1 border-t border-slate-200/70 dark:border-slate-800"></div>
 
-            <div class="px-1.5 pt-1 pb-1">
+            <div class="spider-menu-section px-1.5 pt-1 pb-1">
               <div class="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Límite de inicio</div>
               <div id="spiderBudgetMount"></div>
             </div>
@@ -396,16 +396,16 @@
   </section>
 
   <!-- PANEL DERECHO: COMPUTADORA DEL DOT -->
-  <aside id="computerPanel" class="fixed xl:static inset-0 xl:inset-auto z-40 w-full xl:w-[46%] max-w-full bg-white dark:bg-[#131822] border-l border-slate-200 dark:border-slate-800 flex flex-col hidden">
-    <div class="pt-[calc(env(safe-area-inset-top,0px)+10px)] pb-2.5 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#0f131b]">
-      <div class="flex items-center gap-2 min-w-0">
+  <aside id="computerPanel" class="computer-panel fixed xl:static inset-0 xl:inset-auto z-40 w-full xl:w-[46%] max-w-full bg-white dark:bg-[#131822] border-l border-slate-200 dark:border-slate-800 flex flex-col hidden">
+    <div class="computer-panel-head pt-[calc(env(safe-area-inset-top,0px)+10px)] pb-2.5 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#0f131b]">
+      <div class="computer-panel-selector-group flex items-center gap-2 min-w-0">
         <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 flex-none"></span>
         <span class="font-semibold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">Computadora del Dot</span>
-        <select id="artifactSelector" onchange="selectArtifact(this.value)" class="ml-1 text-xs font-medium bg-white dark:bg-[#181f2c] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 max-w-[180px] truncate"></select>
+        <select id="artifactSelector" onchange="selectArtifact(this.value)" class="computer-artifact-selector ml-1 text-xs font-medium bg-white dark:bg-[#181f2c] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 max-w-[180px] truncate"></select>
       </div>
 
-      <div class="flex items-center gap-1">
-        <div class="inline-flex rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5 text-xs font-medium">
+      <div class="computer-panel-actions flex items-center gap-1">
+        <div class="computer-tabs inline-flex rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5 text-xs font-medium">
           <button id="tabPreview" onclick="setComputerTab('preview')" class="px-2.5 py-1 rounded-md bg-white dark:bg-[#1e2636] shadow-2xs transition">Vista</button>
           <button id="tabCode" onclick="setComputerTab('code')" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-400 transition">Código</button>
           <button id="tabConsole" onclick="setComputerTab('console')" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-400 transition flex items-center gap-1">
@@ -2581,6 +2581,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   window.toggleWebTool = () => { state.cfg.webSearch = !state.cfg.webSearch; renderHeader(); persistState(); };
 
   window.toggleComputerPanel = show => {
+    closeToolsMenu();
     const p = $('computerPanel');
     const open = show !== undefined ? show : p.classList.contains('hidden');
     p.classList.toggle('hidden', !open);

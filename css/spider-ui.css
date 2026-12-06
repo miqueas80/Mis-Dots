@@ -11,8 +11,9 @@
 
 .spider-mount {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: 100%;
 }
 
 .spider-pill {
@@ -28,6 +29,7 @@
   font-variant-numeric: tabular-nums;
   transition: transform 0.16s ease, border-color 0.2s ease, background-color 0.2s ease;
   min-width: 118px;
+  width: 100%;
 }
 
 .spider-pill:hover {
@@ -107,7 +109,7 @@
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  width: 288px;
+  width: min(288px, calc(100vw - 24px));
   border-radius: 16px;
   padding: 14px;
   background: #ffffff;
@@ -223,8 +225,76 @@
 }
 
 @media (max-width: 640px) {
+  .tools-dropdown {
+    left: auto;
+    right: 0;
+    width: min(100vw - 24px, 320px);
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .spider-menu-section {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+
   .spider-pill {
-    min-width: 96px;
+    min-width: 0;
     padding: 4px 8px;
+  }
+
+  .spider-popover {
+    position: static;
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  .computer-panel {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .computer-panel-head {
+    flex-wrap: wrap;
+    align-items: center;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .computer-panel-selector-group {
+    flex: 1 1 100%;
+  }
+
+  .computer-artifact-selector {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none !important;
+  }
+
+  .computer-panel-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .computer-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .computer-tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .computer-panel-actions > button {
+    flex: none;
+  }
+
+  #computerEmpty {
+    padding: 24px 20px;
   }
 }
