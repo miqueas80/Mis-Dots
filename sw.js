@@ -1,5 +1,5 @@
 // Service Worker para Mis Dots Studio (GitHub Pages / PWA Offline)
-const CACHE_NAME = 'mis-dots-studio-v40';
+const CACHE_NAME = 'mis-dots-studio-v41';
 const APP_SHELL = [
   './',
   './index.html',
@@ -12,8 +12,13 @@ const APP_SHELL = [
   './catalog/core-skills.json',
   './js/config.js',
   './js/safe-calc.js',
+  './js/dot-avatar.js',
   './js/tool-schemas.js',
   './js/state.js',
+  './js/spaces.js',
+  './js/approvals.js',
+  './js/missions.js',
+  './js/js-sandbox.js',
   './js/providers.js',
   './js/agent-tools.js',
   './js/computer.js',

@@ -31,6 +31,9 @@ import {
   parseToolCallArguments
 } from './tool-schemas.js';
 
+import { buildActiveSpacePromptBlock } from './spaces.js';
+import { getDotAutonomy } from './approvals.js';
+
 export function extractNativeToolCallsFromJson(prov, json) {
   const calls = [];
   if (!json || typeof json !== 'object') return calls;
@@ -154,31 +157,25 @@ export function clearProviderDiscoveryCache(p) {
 export function buildDotSystemPrompt(dot) {
   const mems = (state.memories[dot.id] || []).map(x => `- ${x}`).join('\n');
   const docs = (state.knowledgeDocs[dot.id] || []).map(d => `### Documento: ${d.name}\n${d.content.slice(0, 6000)}`).join('\n\n');
-  const team = state.dots.filter(d => d.id !== dot.id).map(d => `- @${d.name} (${d.role}): ${d.system.slice(0, 140)}`).join('\n');
+  const team = state.dots.filter(d => d.id !== dot.id).map(d => `- @${d.handle || d.name} (${d.name} · ${d.role}): ${d.system.slice(0, 140)}`).join('\n');
+  const spaceBlock = buildActiveSpacePromptBlock();
+  const autonomy = getDotAutonomy(dot);
 
   // Prefijo de sistema inmutable (CacheAligner: sin timestamps volátiles arriba para maximizar prompt caching)
   return `${dot.system}
 
-Tu identidad actual: @${dot.name} (${dot.role}).
+Tu identidad actual: @${dot.handle || dot.name} (${dot.name} · ${dot.role} · autonomía: ${autonomy}).
 Compañeros disponibles en tu equipo de Dots:
 ${team || '- (ningún otro Dot creado todavía)'}
+${spaceBlock ? `\n${spaceBlock}` : ''}
 ${mems ? `\nMemoria persistente guardada:\n${mems}` : ''}
 ${docs ? `\nBase de conocimiento fija:\n${docs}` : ''}
 
-Trabajo en equipo entre Dots:
-- Si la tarea requiere la especialidad de un compañero (por ejemplo programación/HTML con @Builder, investigación/análisis con @Scout, o cualquier otro Dot del equipo), **pedile ayuda activamente** usando [[ASK_DOT: NombreDot | Instrucción clara con todo el contexto]].
-- Podés emitir varios [[ASK_DOT: ...]] en paralelo en una misma respuesta para que trabajen simultáneamente; sus respuestas aparecerán en vivo en el hilo y volverán a vos para integrar el resultado final.
-
-Herramientas disponibles (invocalas con etiquetas exactas cuando necesites actuar):
-- Guardar recuerdo: [[SAVE_MEMORY: dato importante]]
-- Calcular expresión matemática segura: [[CALC: expresión]]
-- Notificación de escritorio: [[NOTIFY: Título | Mensaje]]
-- Copiar al portapapeles: [[CLIPBOARD: texto]]
-- Leer web/API pública: [[FETCH_URL: https://...]]
-- Delegar subtarea a otro Dot: [[ASK_DOT: NombreDot | Instrucción]]
-- Trazar plan autónomo: [[TASK_PLAN: paso 1 | paso 2 | paso 3]]
-${getLocalDirHandle() || virtualFolderFiles.size ? '- Carpeta PC conectada: [[FS_LIST]], [[FS_READ: archivo]], [[FS_WRITE: archivo | contenido]]' : ''}
-${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
+Trabajo en equipo y Computadora del Dot:
+- Tenés tu propia Computadora con sandbox JS aislado (run_js), Navegador web (browse_url) y acceso al Space colaborativo (space_list_pages, space_read_page, space_write_page).
+- Si la tarea requiere la especialidad de un compañero (por ejemplo programación/HTML con @Builder, investigación/análisis con @Scout, o cualquier otro Dot), delegala usando la herramienta nativa ask_dot (o fallback [[ASK_DOT: NombreDot | Instrucción]]).
+- Usá preferentemente las herramientas nativas (Function Calling). Si tu modelo no soporta tool calling nativo, usá etiquetas exactas: [[SAVE_MEMORY: ...]], [[CALC: ...]], [[NOTIFY: Título | Mensaje]], [[CLIPBOARD: ...]], [[FETCH_URL: https://...]], [[ASK_DOT: NombreDot | Instrucción]], [[TASK_PLAN: paso 1 | paso 2]]${getLocalDirHandle() || virtualFolderFiles.size ? ', [[FS_LIST]], [[FS_READ: archivo]], [[FS_WRITE: archivo | contenido]]' : ''}.
+${typeof window !== 'undefined' && window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 }
 
 export function formatMessageForGemini(m) {

@@ -53,19 +53,27 @@
       </button>
     </div>
 
-    <div class="px-3 pt-3 pb-2">
+    <!-- SPACE ACTIVO COMPARTIDO -->
+    <div class="px-3 pt-2.5 pb-1.5">
+      <div class="flex items-center gap-1.5">
+        <select id="activeSpaceSelector" aria-label="Space activo" class="flex-1 min-w-0 text-xs font-semibold rounded-xl px-2.5 py-1.5 bg-slate-100/80 dark:bg-[#181f2c] border border-slate-200/80 dark:border-slate-800 truncate"></select>
+        <button id="btnOpenSpacesSidebar" type="button" title="Páginas y Spaces compartidos" class="px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/10 flex-none">📄</button>
+      </div>
+    </div>
+
+    <div class="px-3 pt-2 pb-2">
       <div class="px-2 mb-1.5 flex items-center justify-between">
         <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Tus Dots</span>
         <span id="dotsCount" class="text-[11px] text-slate-400">0</span>
       </div>
-      <div id="dotsList" class="space-y-1 max-h-48 overflow-y-auto pr-0.5"></div>
+      <div id="dotsList" class="space-y-1 max-h-44 overflow-y-auto pr-0.5"></div>
     </div>
 
     <div class="mx-4 my-1 border-t border-slate-200/70 dark:border-slate-800/70"></div>
 
     <div class="flex-1 flex flex-col min-h-0 px-3 pt-2 pb-2">
       <div class="px-2 mb-1.5 flex items-center justify-between gap-1">
-        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Spaces / Hilos</span>
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Hilos</span>
         <div class="flex items-center gap-2">
           <button id="btnToggleSelectThreads" type="button" class="text-[11px] font-medium text-slate-400 hover:text-rose-500 transition" title="Seleccionar chats para borrar">Borrar</button>
           <button id="btnNewThread" type="button" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5">
@@ -122,6 +130,11 @@
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 flex-none relative">
+        <button id="btnApprovalsHeader" type="button" title="Bandeja de Aprobaciones pendientes" class="hidden px-2.5 py-1.5 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25 text-xs font-semibold flex items-center gap-1.5 transition">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+          <span id="approvalsHeaderCount">0</span>
+        </button>
+
         <button id="btnVoiceCall" type="button" title="Iniciar llamada de voz en tiempo real con el Dot activo" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
           <span class="hidden sm:inline">Llamar</span>
@@ -132,20 +145,35 @@
           <span class="hidden sm:inline">Casa 3D</span>
         </button>
 
-        <button id="btnComputer" type="button" title="Computadora del Dot (Vista previa y código)" class="relative px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-xs font-medium flex items-center gap-1.5 hover:border-indigo-400 transition">
+        <button id="btnComputer" type="button" title="Computadora del Dot (Vista, Código, Navegador y Consola)" class="relative px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-xs font-medium flex items-center gap-1.5 hover:border-indigo-400 transition">
           <svg class="w-4 h-4 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           <span class="hidden sm:inline">Computadora</span>
           <span id="artifactBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">0</span>
         </button>
 
         <div class="relative">
-          <button id="btnToolsMenu" type="button" title="Herramientas, Conectores, Memoria y Rutinas" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium flex items-center gap-1.5 transition">
+          <button id="btnToolsMenu" type="button" title="Spaces, Misiones, Aprobaciones, Bóveda y Memoria" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#181f2c] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium flex items-center gap-1.5 transition">
             <svg class="w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
             <span class="hidden md:inline">Herramientas</span>
             <span id="toolsActiveDots" class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
           </button>
 
           <div id="toolsDropdown" class="tools-dropdown hidden absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 shadow-2xl p-1.5 z-50 text-xs space-y-0.5">
+            <button id="btnMenuSpaces" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>🚀</span> Spaces y Páginas</span>
+              <span id="spacesBadge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-500">1</span>
+            </button>
+
+            <button id="btnMenuMissions" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>🎯</span> Misiones Autónomas</span>
+              <span id="missionsBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-500">0</span>
+            </button>
+
+            <button id="btnMenuApprovals" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
+              <span class="flex items-center gap-2 font-medium"><span>🛡️</span> Bandeja de Aprobaciones</span>
+              <span id="approvalsMenuBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-500">0</span>
+            </button>
+
             <button id="btnMenuVault" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
               <span class="flex items-center gap-2 font-medium"><span>🧰</span> Bóveda Conectores & Skills</span>
               <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-500 font-semibold">Lazy</span>
@@ -159,11 +187,6 @@
             <button id="btnMenuMount" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
               <span class="flex items-center gap-2 font-medium"><span>📁</span> <span id="mountLabel">Carpeta PC</span></span>
               <span id="mountStatusTag" class="text-[10px] text-slate-400">Conectar</span>
-            </button>
-
-            <button id="btnMenuSchedule" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
-              <span class="flex items-center gap-2 font-medium"><span>⏱️</span> Rutinas Autónomas</span>
-              <span id="scheduleBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-500">0</span>
             </button>
 
             <button id="btnMenuActivity" type="button" class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 transition text-left">
@@ -226,7 +249,7 @@
         </button>
         <input id="fileInput" type="file" multiple hidden>
 
-        <textarea id="msgInput" rows="1" placeholder="Pedile algo a tu Dot, mencioná @Builder o @Scout, o adjuntá archivos…" class="flex-1 bg-transparent border-0 focus:outline-none resize-none max-h-36 py-2.5 px-1 text-sm sm:text-[15px] leading-relaxed text-slate-900 dark:text-slate-100 placeholder-slate-400"></textarea>
+        <textarea id="msgInput" rows="1" placeholder="Pedile algo a tu Dot, mencioná @builder o @scout, o adjuntá archivos…" class="flex-1 bg-transparent border-0 focus:outline-none resize-none max-h-36 py-2.5 px-1 text-sm sm:text-[15px] leading-relaxed text-slate-900 dark:text-slate-100 placeholder-slate-400"></textarea>
 
         <button id="sendBtn" type="submit" class="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition flex-none shadow-sm disabled:opacity-40" aria-label="Enviar mensaje">
           <svg id="sendIcon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
@@ -236,20 +259,21 @@
     </div>
   </section>
 
-  <!-- PANEL DERECHO: COMPUTADORA DEL DOT -->
+  <!-- PANEL DERECHO: COMPUTADORA DEL DOT 2.0 -->
   <aside id="computerPanel" class="computer-panel fixed xl:static inset-0 xl:inset-auto z-40 w-full xl:w-[46%] max-w-full bg-white dark:bg-[#131822] border-l border-slate-200 dark:border-slate-800 flex flex-col hidden">
     <div class="computer-panel-head pt-[calc(env(safe-area-inset-top,0px)+10px)] pb-2.5 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-[#0f131b]">
       <div class="computer-panel-selector-group flex items-center gap-2 min-w-0">
         <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 flex-none"></span>
-        <span class="font-semibold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">Computadora del Dot</span>
-        <select id="artifactSelector" class="computer-artifact-selector ml-1 text-xs font-medium bg-white dark:bg-[#181f2c] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 max-w-[180px] truncate"></select>
+        <span class="font-semibold text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">Computadora</span>
+        <select id="artifactSelector" class="computer-artifact-selector ml-1 text-xs font-medium bg-white dark:bg-[#181f2c] border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 max-w-[160px] truncate"></select>
       </div>
 
       <div class="computer-panel-actions flex items-center gap-1">
         <div class="computer-tabs inline-flex rounded-lg bg-slate-200/70 dark:bg-slate-800 p-0.5 text-xs font-medium">
-          <button id="tabPreview" type="button" class="px-2.5 py-1 rounded-md bg-white dark:bg-[#1e2636] shadow-sm text-slate-900 dark:text-slate-100 transition">Vista</button>
-          <button id="tabCode" type="button" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-400 transition">Código</button>
-          <button id="tabConsole" type="button" class="px-2.5 py-1 rounded-md text-slate-600 dark:text-slate-400 transition flex items-center gap-1">
+          <button id="tabPreview" type="button" class="px-2 py-1 rounded-md bg-white dark:bg-[#1e2636] shadow-sm text-slate-900 dark:text-slate-100 transition">Vista</button>
+          <button id="tabCode" type="button" class="px-2 py-1 rounded-md text-slate-600 dark:text-slate-400 transition">Código</button>
+          <button id="tabBrowser" type="button" class="px-2 py-1 rounded-md text-slate-600 dark:text-slate-400 transition">Web</button>
+          <button id="tabConsole" type="button" class="px-2 py-1 rounded-md text-slate-600 dark:text-slate-400 transition flex items-center gap-1">
             <span>Consola</span>
             <span id="consoleCount" class="hidden px-1 rounded-full text-[10px] bg-amber-500/20 text-amber-500 font-bold">0</span>
           </button>
@@ -283,15 +307,37 @@
         <svg class="w-6 h-6 text-indigo-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
       </div>
       <p id="computerEmptyTitle" class="text-sm font-semibold text-slate-600 dark:text-slate-300">Workspace listo para ejecutar</p>
-      <p id="computerEmptyText" class="text-xs max-w-xs mt-1">Cuando tu Dot escriba código HTML, una app interactiva o un documento estructurado, aparecerá acá en vivo.</p>
+      <p id="computerEmptyText" class="text-xs max-w-xs mt-1">Cuando tu Dot escriba código HTML, ejecute JS en sandbox o navegue una web, aparecerá acá en vivo.</p>
     </div>
 
     <div id="computerViewport" class="flex-1 flex flex-col min-h-0 hidden">
       <iframe id="previewFrame" sandbox="allow-scripts allow-forms allow-modals" class="w-full h-full border-0 bg-white"></iframe>
-      <pre id="codeView" class="hidden flex-1 m-0 p-4 overflow-auto text-xs font-mono bg-[#0b0f17] text-slate-200 select-text leading-relaxed"><code id="codeContent"></code></pre>
+
+      <div id="codeView" class="hidden flex-1 flex flex-col bg-[#0b0f17] text-slate-200 overflow-hidden">
+        <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span>Editor en vivo (Ctrl+S aplica)</span>
+          <div class="flex items-center gap-1.5">
+            <button id="btnApplyCodeEdit" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">▶ Aplicar en Vista</button>
+            <button id="btnSaveCodeFolder" type="button" class="px-2.5 py-1 rounded-lg border border-slate-700 hover:border-emerald-400 text-emerald-300 font-medium">💾 Guardar en PC</button>
+          </div>
+        </div>
+        <textarea id="codeEditor" spellcheck="false" class="flex-1 w-full m-0 p-4 bg-[#0b0f17] text-slate-200 text-xs font-mono leading-relaxed resize-none focus:outline-none select-text"></textarea>
+      </div>
+
+      <div id="browserView" class="hidden flex-1 flex flex-col bg-[#090d14] text-slate-200 overflow-hidden">
+        <div class="p-2.5 border-b border-slate-800 space-y-2">
+          <div class="flex items-center gap-1.5">
+            <input id="browserUrlInput" type="url" placeholder="https://..." class="flex-1 rounded-lg px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-xs font-mono text-slate-100">
+            <button id="btnBrowserGo" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">Ir</button>
+          </div>
+          <div id="browserHistoryBar" class="flex items-center gap-1.5 overflow-x-auto"></div>
+        </div>
+        <pre id="browserContent" class="flex-1 p-4 overflow-y-auto text-xs font-mono whitespace-pre-wrap break-words text-slate-300 select-text leading-relaxed"></pre>
+      </div>
+
       <div id="consoleView" class="hidden flex-1 flex flex-col bg-[#090d14] text-slate-200 font-mono text-xs overflow-hidden">
         <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-          <span>Terminal del Entorno & Logs del Sandbox</span>
+          <span>Terminal, Sandbox JS & Inspector de Herramientas</span>
           <div class="flex items-center gap-2">
             <button id="btnAutoFix" type="button" class="hidden px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 font-sans font-semibold">🔧 Auto-reparar error</button>
             <button id="btnClearConsole" type="button" class="hover:text-white">Limpiar</button>
@@ -305,11 +351,12 @@
 
 <div id="toast" role="status" class="fixed left-1/2 bottom-24 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium shadow-lg hidden"></div>
 
-<div id="updateBanner" class="hidden fixed left-3 right-3 top-[calc(env(safe-area-inset-top,0px)+12px)] z-[70] mx-auto max-w-md rounded-2xl border border-indigo-400/30 bg-white/95 dark:bg-[#161b26]/95 px-3.5 py-3 shadow-2xl backdrop-blur-md">
-  <div class="flex items-center gap-3">
+<div id="updateBanner" class="hidden fixed left-3 right-3 bottom-24 z-[70] mx-auto max-w-md rounded-2xl border border-indigo-400/30 bg-white/95 dark:bg-[#161b26]/95 px-3.5 py-3 shadow-2xl backdrop-blur-md">
+  <div class="flex items-center gap-2.5">
     <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse flex-none"></span>
     <div class="min-w-0 flex-1"><div class="text-xs font-bold">Nueva versión disponible</div><div class="text-[11px] text-slate-500 dark:text-slate-400">Actualizá Mis Dots para cargar las últimas mejoras.</div></div>
     <button id="btnApplyUpdate" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex-none">Actualizar</button>
+    <button id="btnDismissUpdate" type="button" aria-label="Cerrar aviso" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex-none">✕</button>
   </div>
 </div>
 
@@ -336,16 +383,106 @@
         </div>
         <div class="dot-world-tip">Arrastrá para orbitar · rueda para acercar · clic en un Dot para hablarle</div>
       </div>
-      <aside class="dot-world-panel"><h3>Tu equipo</h3><div id="dotWorldList" class="dot-world-list"></div><div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y teclean en sus escritorios cuando tienen una tarea. El rombo violeta marca al Dot activo.</div></aside>
+      <aside class="dot-world-panel"><h3>Tu equipo</h3><div id="dotWorldList" class="dot-world-list"></div><div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y teclean en sus escritorios cuando tienen una tarea. Sus accesorios personalizados también aparecen en 3D.</div></aside>
     </div>
   </div>
 </dialog>
 
-<!-- MODAL 1: BÓVEDA DE APIS Y FAILOVER -->
-<dialog id="globalSettingsModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
-  <div class="p-5 space-y-4">
+<!-- MODAL: SPACES Y PÁGINAS COMPARTIDAS -->
+<dialog id="spacesModal" class="rounded-2xl p-0 w-[95%] max-w-2xl bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4 text-xs">
     <div class="flex items-center justify-between">
-      <h2 class="text-base font-bold">Bóveda de APIs y Failover</h2>
+      <div>
+        <h2 class="text-base font-bold">🚀 Spaces y Páginas Compartidas</h2>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Contexto y documentos vivos compartidos entre vos y todos tus Dots.</p>
+      </div>
+      <button id="btnCloseSpaces" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <select id="modalSpaceSelect" class="flex-1 min-w-[160px] rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-semibold"></select>
+      <input id="newSpaceName" type="text" placeholder="Nuevo Space (ej: Lanzamiento App)" class="flex-1 min-w-[160px] rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+      <button id="btnCreateSpace" type="button" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">+ Crear</button>
+      <button id="btnDeleteSpace" type="button" class="px-2.5 py-2 rounded-xl border border-rose-500/40 text-rose-500 hover:bg-rose-500/10">Eliminar</button>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+      <div class="md:col-span-2 space-y-2">
+        <div class="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Páginas del Space</div>
+        <div id="spacePagesList" class="space-y-1.5 max-h-64 overflow-y-auto"></div>
+      </div>
+      <div class="md:col-span-3 space-y-2">
+        <input id="spacePageTitle" type="text" placeholder="Título de la página (ej: Arquitectura, Notas, Brief)" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-semibold">
+        <textarea id="spacePageContent" rows="8" placeholder="Contenido en Markdown compartido con tus Dots…" class="w-full rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono leading-relaxed"></textarea>
+        <div class="flex justify-end gap-2">
+          <button id="btnNewSpacePage" type="button" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">Nueva página</button>
+          <button id="btnSaveSpacePage" type="button" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Guardar página</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- MODAL: BANDEJA DE APROBACIONES (HUMAN-IN-THE-LOOP) -->
+<dialog id="approvalsModal" class="rounded-2xl p-0 w-[94%] max-w-lg bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4 text-xs">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <h2 class="text-base font-bold">🛡️ Bandeja de Aprobaciones</h2>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Tus Dots pausan aquí antes de ejecutar acciones sensibles o supervisadas.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnClearResolvedApprovals" type="button" class="text-[11px] text-slate-400 hover:text-slate-600">Limpiar historial</button>
+        <button id="btnCloseApprovals" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+      </div>
+    </div>
+    <div id="approvalsList" class="space-y-2.5 max-h-[60vh] overflow-y-auto pr-0.5"></div>
+  </div>
+</dialog>
+
+<!-- MODAL: MISIONES AUTÓNOMAS PERSISTENTES -->
+<dialog id="missionsModal" class="rounded-2xl p-0 w-[95%] max-w-xl bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4 text-xs">
+    <div class="flex items-center justify-between">
+      <div>
+        <h2 class="text-base font-bold">🎯 Misiones Autónomas Persistentes</h2>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">Objetivos continuos con memoria entre ciclos, hitos y notificaciones proactivas.</p>
+      </div>
+      <button id="btnCloseMissions" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+
+    <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <select id="missionDotId" class="rounded-xl px-2.5 py-2 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700"></select>
+        <input id="missionTitle" type="text" placeholder="Título breve de la misión" class="rounded-xl px-2.5 py-2 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
+        <select id="missionInterval" class="rounded-xl px-2.5 py-2 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
+          <option value="5">Cada 5 min</option>
+          <option value="15" selected>Cada 15 min</option>
+          <option value="60">Cada 1 hora</option>
+          <option value="360">Cada 6 horas</option>
+          <option value="1440">Diaria (24 h)</option>
+        </select>
+      </div>
+      <textarea id="missionGoal" rows="2" placeholder="Objetivo persistente (ej: Monitorear issues nuevos en GitHub, resumir cambios en el Space y avisarme si hay errores críticos)…" class="w-full rounded-xl px-3 py-2 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700"></textarea>
+      <input id="missionMilestones" type="text" placeholder="Hitos opcionales separados por | (ej: Revisar API | Guardar resumen | Avisar)" class="w-full rounded-xl px-3 py-2 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700">
+      <div class="flex items-center justify-between gap-2">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-500">
+          <input id="missionNotifyExternal" type="checkbox" checked class="rounded text-indigo-600">
+          <span>Enviar aviso proactivo al completar cada ciclo</span>
+        </label>
+        <button id="btnAddMission" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold">+ Lanzar misión</button>
+      </div>
+    </div>
+
+    <div id="missionsList" class="space-y-2 max-h-[42vh] overflow-y-auto pr-0.5"></div>
+  </div>
+</dialog>
+
+<!-- MODAL 1: BÓVEDA DE APIS, FAILOVER, WEBHOOK PROACTIVO Y BACKUP -->
+<dialog id="globalSettingsModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+    <div class="flex items-center justify-between">
+      <h2 class="text-base font-bold">Bóveda de APIs, Failover y Respaldo</h2>
       <button id="btnCloseSettings" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
     </div>
 
@@ -398,7 +535,6 @@
           </div>
         </div>
         <textarea id="cfgFreeModels" rows="2" placeholder="modelo-1, modelo-2" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 text-xs font-mono"></textarea>
-        <p class="text-[10px] text-slate-400 leading-snug">En modo automático siempre usa el primer modelo válido (nunca envía <code class="font-mono">"auto"</code>) y rota al siguiente ante <code class="font-mono">403</code>/<code class="font-mono">429</code>/<code class="font-mono">404</code>.</p>
       </label>
 
       <label id="cfgModelWrap" class="hidden block space-y-1">
@@ -410,7 +546,7 @@
         <div class="flex items-center justify-between">
           <span class="font-semibold text-slate-700 dark:text-slate-200">🛡️ Enrutador & Respaldo (Failover)</span>
           <div class="flex items-center gap-3">
-            <label class="inline-flex items-center gap-1 cursor-pointer" title="Usa tu Cloudflare Worker propio si un proveedor bloquea CORS desde GitHub Pages">
+            <label class="inline-flex items-center gap-1 cursor-pointer">
               <input id="cfgCorsBridge" type="checkbox" checked class="rounded text-indigo-600">
               <span class="text-[11px]">Puente CORS</span>
             </label>
@@ -422,14 +558,35 @@
         </div>
         <label class="block space-y-1 pt-1">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-300">Proxy CORS / Cloudflare Worker propio (NVIDIA, GLM, Kimi, Qwen, Notion)</span>
+            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-300">Proxy CORS / Cloudflare Worker propio</span>
             <button id="btnCopyWorker" type="button" class="text-[10px] font-semibold text-indigo-500 hover:underline whitespace-nowrap">📋 Copiar worker.js</button>
           </div>
           <input id="cfgCorsProxy" type="url" placeholder="https://tu-proxy.workers.dev/?url=" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 text-xs font-mono">
-          <p class="text-[10px] text-slate-400 leading-snug">Opcional: reenvía POST/PATCH con headers de autorización y SSE sin exponer tus claves a proxies públicos.</p>
         </label>
         <div id="vaultStatusGrid" class="grid grid-cols-2 gap-1.5 pt-1"></div>
-        <p class="text-[10px] text-slate-400 leading-snug">El sistema detecta automáticamente los modelos activos de cada proveedor y elige entre opciones ágiles o de alto esfuerzo.</p>
+      </div>
+
+      <!-- CANAL DE AVISOS PROACTIVOS -->
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-slate-700 dark:text-slate-200">📣 Notificaciones Proactivas</span>
+          <button id="btnTestProactiveWebhook" type="button" class="text-[10px] font-semibold text-emerald-500 hover:underline">🔔 Probar aviso</button>
+        </div>
+        <input id="cfgProactiveWebhook" type="url" placeholder="Webhook Discord, Slack, Telegram o n8n (https://...)" class="w-full rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 text-xs font-mono">
+        <p class="text-[10px] text-slate-400">Tus Dots te escribirán ahí cuando terminen una Misión o necesiten tu Aprobación.</p>
+      </div>
+
+      <!-- RESPALDO PORTÁTIL -->
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <div class="font-semibold text-slate-700 dark:text-slate-200">💾 Respaldo Portátil</div>
+          <div class="text-[10px] text-slate-400">Exportá Dots, Spaces, Misiones y Memorias (sin claves API).</div>
+        </div>
+        <div class="flex items-center gap-1.5 flex-none">
+          <button id="btnExportBackup" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-indigo-400 font-medium">⬇️ Exportar</button>
+          <button id="btnImportBackup" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-emerald-400 font-medium">⬆️ Importar</button>
+          <input id="backupFileInput" type="file" accept=".json,application/json" hidden>
+        </div>
       </div>
 
       <label class="block space-y-1">
@@ -476,29 +633,6 @@
   </div>
 </dialog>
 
-<!-- MODAL 3: RUTINAS AUTÓNOMAS -->
-<dialog id="scheduleModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
-  <div class="p-5 space-y-4">
-    <div class="flex items-center justify-between">
-      <h2 class="text-base font-bold">Rutinas Autónomas (Heartbeat)</h2>
-      <button id="btnCloseSchedule" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
-    </div>
-    <div class="space-y-2 text-xs">
-      <div class="flex gap-2">
-        <select id="schedDotId" class="flex-1 rounded-xl px-2.5 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700"></select>
-        <select id="schedInterval" class="w-32 rounded-xl px-2.5 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
-          <option value="5">Cada 5 min</option>
-          <option value="15" selected>Cada 15 min</option>
-          <option value="60">Cada 1 hora</option>
-        </select>
-      </div>
-      <input id="schedPrompt" type="text" placeholder="Ej: Revisá mis correos no leídos o archivos de la carpeta PC..." class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
-      <button id="btnAddSchedule" type="button" class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold">+ Programar rutina</button>
-    </div>
-    <div id="schedulesList" class="space-y-1.5 max-h-52 overflow-y-auto text-xs"></div>
-  </div>
-</dialog>
-
 <!-- MODAL 4: CENTRO DE ACTIVIDAD -->
 <dialog id="activityModal" class="rounded-2xl p-0 w-[94%] max-w-lg bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
   <div class="p-4 sm:p-5">
@@ -510,46 +644,89 @@
   </div>
 </dialog>
 
-<!-- MODAL 5: PERFIL DEL DOT -->
-<dialog id="dotProfileModal" class="rounded-2xl p-0 w-[94%] max-w-md bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
-  <div class="p-5 space-y-4">
+<!-- MODAL 5: PERFIL DEL DOT + AVATAR CUSTOMIZER + AUTONOMÍA -->
+<dialog id="dotProfileModal" class="rounded-2xl p-0 w-[94%] max-w-lg bg-white dark:bg-[#161b26] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop:bg-black/60">
+  <div class="p-5 space-y-4 max-h-[90vh] overflow-y-auto">
     <div class="flex items-center justify-between">
       <h2 id="dotProfileTitle" class="text-base font-bold">Perfil del Dot</h2>
       <button id="btnCloseDotProfile" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600">✕</button>
     </div>
     <input type="hidden" id="profileDotId">
     <div class="space-y-3 text-xs">
-      <div class="grid grid-cols-2 gap-2">
+      <div class="grid grid-cols-3 gap-2">
         <label class="space-y-1">
           <span class="font-medium text-slate-400">Nombre</span>
           <input id="profileDotName" type="text" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
         </label>
         <label class="space-y-1">
-          <span class="font-medium text-slate-400">Especialidad / Rol</span>
+          <span class="font-medium text-slate-400">@Handle único</span>
+          <input id="profileDotHandle" type="text" placeholder="mi-dot" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono">
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-slate-400">Rol</span>
           <input id="profileDotRole" type="text" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
         </label>
       </div>
-      <div class="space-y-1.5">
-        <span class="font-medium text-slate-400">Personaje animado</span>
-        <div id="profileAvatarPicker" class="grid grid-cols-5 gap-1.5"></div>
+
+      <!-- PERSONALIZADOR DE AVATAR 2D/3D -->
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <img id="profileCustomPreview" src="./assets/dots/orange.png" alt="Vista previa" class="w-12 h-12 object-contain rounded-xl bg-white/70 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-700">
+            <div>
+              <div class="font-semibold">Personalizador de Dot (2D + Casa 3D)</div>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer text-[11px] text-indigo-500 mt-0.5">
+                <input id="profileUseCustomAvatar" type="checkbox" class="rounded text-indigo-600">
+                <span>Usar avatar procedural personalizado</span>
+              </label>
+            </div>
+          </div>
+          <div id="profileColorPicker" class="flex flex-wrap gap-1.5 justify-end"></div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <label class="space-y-1">
+            <span class="text-[10px] text-slate-400">Forma</span>
+            <select id="profileShape" class="w-full rounded-lg px-2 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700"></select>
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-slate-400">Ojos</span>
+            <select id="profileEyes" class="w-full rounded-lg px-2 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700"></select>
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-slate-400">Accesorio (2D+3D)</span>
+            <select id="profileAccessory" class="w-full rounded-lg px-2 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700"></select>
+          </label>
+        </div>
+
+        <div class="space-y-1">
+          <span class="text-[10px] text-slate-400">O elegí una mascota clásica</span>
+          <div id="profileAvatarPicker" class="grid grid-cols-5 gap-1.5"></div>
+        </div>
       </div>
-      <div class="flex items-center justify-between">
-        <span class="font-medium text-slate-400">Color identificador</span>
-        <div id="profileColorPicker" class="flex gap-1.5"></div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <label class="space-y-1">
-          <span class="font-medium text-slate-400">Modelo propio (opcional)</span>
+          <span class="font-medium text-slate-400">Autonomía</span>
+          <select id="profileDotAutonomy" class="w-full rounded-xl px-2.5 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700">
+            <option value="supervised">Supervisado</option>
+            <option value="balanced">Semi-autónomo</option>
+            <option value="autonomous">Autónomo</option>
+          </select>
+        </label>
+        <label class="space-y-1">
+          <span class="font-medium text-slate-400">Modelo propio</span>
           <input id="profileDotModel" type="text" placeholder="Automático" class="w-full rounded-xl px-3 py-2 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 font-mono">
         </label>
         <label class="space-y-1">
-          <span class="font-medium text-slate-400">Creatividad (Temp): <b id="profileTempVal">0.7</b></span>
+          <span class="font-medium text-slate-400">Temp: <b id="profileTempVal">0.7</b></span>
           <input id="profileDotTemp" type="range" min="0" max="1.3" step="0.1" value="0.7" class="w-full mt-2">
         </label>
       </div>
+
       <label class="block space-y-1">
         <span class="font-medium text-slate-400">Instrucciones de Sistema (System Prompt)</span>
-        <textarea id="profileDotSystem" rows="4" class="w-full rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 leading-relaxed"></textarea>
+        <textarea id="profileDotSystem" rows="3" class="w-full rounded-xl p-3 bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-700 leading-relaxed"></textarea>
       </label>
     </div>
     <div class="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">

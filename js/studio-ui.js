@@ -1,7 +1,8 @@
 /**
  * studio-ui.js — Controlador principal de Mis Dots Studio (ES Module).
- * Centraliza renderizado seguro (anti-XSS), delegación de eventos, gestión de modales,
- * orquestación de mensajes, Carpeta PC, Casa 3D y actualizaciones PWA.
+ * Orquesta Spaces colaborativos, Misiones persistentes, Bandeja de Aprobaciones,
+ * Customizer de Avatar 2D/3D, Computadora 2.0 (Vista/Código/Web/Consola),
+ * Backup portátil JSON, Casa 3D, Carpeta PC y PWA.
  */
 
 import {
@@ -39,8 +40,49 @@ import {
   sanitizeErrorText,
   migrateStateModels,
   getConfiguredProviders,
-  resetAllData
+  resetAllData,
+  exportStudioBackup,
+  importStudioBackup
 } from './state.js';
+
+import {
+  AVATAR_SHAPES,
+  AVATAR_EYES,
+  AVATAR_ACCESSORIES,
+  sanitizeHandle,
+  defaultAppearanceForDot,
+  buildDotAvatarDataUri
+} from './dot-avatar.js';
+
+import {
+  ensureDefaultSpaces,
+  getActiveSpace,
+  setActiveSpace,
+  createSpace,
+  deleteSpace,
+  listSpacePages,
+  upsertSpacePage,
+  deleteSpacePage
+} from './spaces.js';
+
+import {
+  ensureApprovalsState,
+  getPendingApprovals,
+  getAllApprovals,
+  resolveApproval,
+  clearResolvedApprovals,
+  onApprovalsChange
+} from './approvals.js';
+
+import {
+  ensureMissionsState,
+  createMission,
+  toggleMissionStatus,
+  recordMissionRun,
+  deleteMission,
+  buildMissionPrompt,
+  sendProactiveNotification
+} from './missions.js';
 
 import {
   clearProviderDiscoveryCache,
@@ -65,6 +107,10 @@ import {
   downloadArtifact,
   reloadComputerPreview,
   clearComputerConsole,
+  applyEditedArtifactCode,
+  saveArtifactToFolder,
+  navigateDotBrowser,
+  selectBrowserHistory,
   getLastConsoleError,
   getArtifactsCount,
   getLatestArtifact,
@@ -85,6 +131,7 @@ let editingProviderKey = 'gemini';
 let settingsDraft = null;
 let waitingServiceWorker = null;
 let updateReloading = false;
+let activeEditingPageId = null;
 
 function toast(msg) {
   const el = $('toast');
@@ -124,6 +171,35 @@ function setSubDotBusy(dotId, delta) {
 
 // ---------- RENDERIZADO DE PANELES ----------
 
+function renderSpaceSwitcher() {
+  const spaces = ensureDefaultSpaces();
+  const active = getActiveSpace();
+  const sel = $('activeSpaceSelector');
+  if (sel) {
+    sel.innerHTML = spaces.map(s => `<option value="${esc(s.id)}">${esc(s.icon)} ${esc(s.name)} (${(s.pages || []).length})</option>`).join('');
+    sel.value = active.id;
+  }
+  const badge = $('spacesBadge');
+  if (badge) badge.textContent = String((active.pages || []).length);
+}
+
+function renderApprovalsBadges() {
+  const pending = getPendingApprovals();
+  const count = pending.length;
+  const hdrBtn = $('btnApprovalsHeader');
+  const hdrCnt = $('approvalsHeaderCount');
+  const menuBadge = $('approvalsMenuBadge');
+  if (hdrBtn && hdrCnt) {
+    hdrCnt.textContent = String(count);
+    hdrBtn.classList.toggle('hidden', count === 0);
+  }
+  if (menuBadge) {
+    menuBadge.textContent = String(count);
+    menuBadge.classList.toggle('hidden', count === 0);
+  }
+  if ($('approvalsModal')?.open) renderApprovalsModal();
+}
+
 function renderActivityPanel() {
   const list = $('activityList');
   const badge = $('activityBadge');
@@ -149,6 +225,7 @@ function renderActivityPanel() {
 }
 
 function renderSidebar() {
+  renderSpaceSwitcher();
   const activeDot = getActiveDot();
   $('dotsCount').textContent = String(state.dots.length);
   $('dotsList').innerHTML = state.dots.map(d => {
@@ -170,7 +247,7 @@ function renderSidebar() {
               ${busy ? '<span class="text-[9px] px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-500 font-semibold whitespace-nowrap">Activo</span>' : ''}
               ${!busy && hasUnread ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-none" title="Respuesta lista"></span>' : ''}
             </div>
-            <div class="text-[10px] text-slate-400 truncate font-normal">${esc(d.role || 'Agente')}</div>
+            <div class="text-[10px] text-slate-400 truncate font-normal">@${esc(d.handle || d.name.toLowerCase())} · ${esc(d.role || 'Agente')}</div>
           </div>
         </div>
         <button type="button" data-action="edit-dot" data-dot-id="${esc(d.id)}" class="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200" title="Configurar Dot">⚙</button>
@@ -232,7 +309,7 @@ function renderHeader() {
   $('headerDotBadge').textContent = dot.role || 'Agente';
   $('headerStatus').textContent = threadBusy || dotBusy
     ? (otherBusyDots.length ? `Trabajando… (+${otherBusyDots.length} en paralelo)` : 'Trabajando…')
-    : (otherBusyDots.length ? `Listo · ${otherBusyDots.map(d => '@' + d.name).join(', ')} trabajando` : 'Listo');
+    : (otherBusyDots.length ? `Listo · ${otherBusyDots.map(d => '@' + (d.handle || d.name)).join(', ')} trabajando` : 'Listo');
   $('headerThreadTitle').textContent = th.title || 'Conversación';
   $('headerAvatar').classList.toggle('busy', threadBusy || dotBusy);
   if ($('dotWorldModal')?.open) renderDotWorld();
@@ -257,9 +334,14 @@ function renderHeader() {
   $('memoryBadge').textContent = String(memCount);
   $('memoryBadge').classList.toggle('hidden', memCount === 0);
 
-  const schedCount = (state.schedules || []).length;
-  $('scheduleBadge').textContent = String(schedCount);
-  $('scheduleBadge').classList.toggle('hidden', schedCount === 0);
+  const activeMissions = ensureMissionsState().filter(m => m.status === 'active').length;
+  const missionsBadge = $('missionsBadge');
+  if (missionsBadge) {
+    missionsBadge.textContent = String(activeMissions);
+    missionsBadge.classList.toggle('hidden', activeMissions === 0);
+  }
+
+  renderApprovalsBadges();
 
   const dirHandle = getLocalDirHandle();
   if (dirHandle) {
@@ -308,7 +390,13 @@ function fillBotMessage(body, m, streaming) {
   const visibleContent = String(m.content || '')
     .replace(/\[\[(?:ASK_DOT|TASK_PLAN|SAVE_MEMORY|CALC|NOTIFY|CLIPBOARD|FETCH_URL|FS_LIST|FS_READ|FS_WRITE|SEARCH_VAULT|LOAD_SKILL|EXECUTE_CONNECTOR|READ_CCR):?[\s\S]*?\]\]/gi, '')
     .trim();
-  body.innerHTML = toolsHtml + renderMarkdown(visibleContent) + (streaming ? '<span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-ping ml-1"></span>' : '');
+  const actionsHtml = !streaming && visibleContent
+    ? `<div class="mt-2 flex items-center gap-2 text-[11px] text-slate-400">
+        <button type="button" data-action="copy-msg" data-msg-id="${esc(m.id)}" class="hover:text-slate-600 dark:hover:text-slate-200">📋 Copiar</button>
+        <button type="button" data-action="regen-msg" data-msg-id="${esc(m.id)}" class="hover:text-indigo-500">↻ Regenerar</button>
+       </div>`
+    : '';
+  body.innerHTML = toolsHtml + renderMarkdown(visibleContent) + (streaming ? '<span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-ping ml-1"></span>' : '') + actionsHtml;
 }
 
 function createMessageNode(m) {
@@ -399,7 +487,7 @@ function renderChat() {
           <img src="${esc(heroAvatar)}" alt="${esc(dot.name)}" class="dot-mascot dot-mascot-idle w-24 h-24">
         </div>
         <div class="space-y-1.5">
-          <h2 class="text-xl font-bold tracking-tight">Hola, soy ${esc(dot.name)}</h2>
+          <h2 class="text-xl font-bold tracking-tight">Hola, soy ${esc(dot.name)} <span class="text-sm font-mono font-normal text-slate-400">@${esc(dot.handle || dot.name.toLowerCase())}</span></h2>
           <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             ${esc(dot.system)}
           </p>
@@ -407,11 +495,11 @@ function renderChat() {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left text-xs">
           <button type="button" data-quick-prompt="Creá una app web interactiva de tablero Kanban con columnas Por hacer, En progreso y Hecho" class="p-3 rounded-xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition">
             <div class="font-semibold mb-0.5">⚡ Crear app en Computadora</div>
-            <div class="text-slate-400">Generar tablero Kanban interactivo en vivo</div>
+            <div class="text-slate-400">Generar tablero Kanban editable en vivo</div>
           </button>
-          <button type="button" data-quick-prompt="@Scout investigá las últimas tendencias en agentes autónomos de IA y armá un cuadro comparativo" class="p-3 rounded-xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition">
-            <div class="font-semibold mb-0.5">🤝 Colaborar con @Scout</div>
-            <div class="text-slate-400">Delegar investigación a otro especialista</div>
+          <button type="button" data-quick-prompt="@scout investigá las últimas tendencias en agentes autónomos de IA y guardá el resumen en una página del Space" class="p-3 rounded-xl bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-800 hover:border-indigo-400 transition">
+            <div class="font-semibold mb-0.5">🚀 Investigar y guardar en Space</div>
+            <div class="text-slate-400">Colaboración entre @scout y páginas compartidas</div>
           </button>
         </div>
       </div>`;
@@ -430,7 +518,7 @@ async function runDemoSimulation(dot, userText, reply, onProgress) {
   const wantsKanban = /\bkanban\b|\btablero\b/i.test(userText);
   const demoResponse = wantsKanban
     ? `¡Listo! Armé un tablero Kanban interactivo en tu **Computadora** para que puedas agregar y mover tareas:\n\n\`\`\`html\n<!doctype html>\n<html><head><meta charset="utf-8"><title>Tablero Kanban</title>\n<style>body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:20px;margin:0}.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.col{background:#1e293b;padding:14px;border-radius:12px;min-height:240px}.card{background:#334155;padding:10px;border-radius:8px;margin-bottom:8px;cursor:pointer}input{padding:8px;border-radius:8px;border:0;width:70%}button{padding:8px 14px;border-radius:8px;border:0;background:#6366f1;color:#fff;cursor:pointer}</style></head>\n<body><h2>📋 Tablero de ${esc(dot.name)}</h2><div style="margin-bottom:14px"><input id="t" placeholder="Nueva tarea..."><button onclick="add()">Agregar</button></div><div class="cols"><div class="col" id="c1"><h3>Por hacer</h3><div class="card" onclick="move(this)">Revisar arquitectura</div></div><div class="col" id="c2"><h3>En progreso</h3></div><div class="col" id="c3"><h3>Hecho</h3></div></div><script>function add(){const v=document.getElementById('t').value;if(!v)return;const d=document.createElement('div');d.className='card';d.textContent=v;d.onclick=()=>move(d);document.getElementById('c1').appendChild(d);document.getElementById('t').value='';}function move(el){const p=el.parentElement.id;document.getElementById(p==='c1'?'c2':p==='c2'?'c3':'c1').appendChild(el);}<\/script></body></html>\n\`\`\``
-    : `Estoy en modo **Desconectado**: no detecté ninguna clave API válida. No voy a fabricar una respuesta ni código de ejemplo para este pedido. Cargá una clave en **Configurar clave API** (abajo a la izquierda) y volvé a enviarlo para activar la respuesta real, la Computadora y la delegación entre Dots.`;
+    : `Estoy en modo **Desconectado**: no detecté ninguna clave API válida. No voy a fabricar una respuesta ni código de ejemplo para este pedido. Cargá una clave en **Configurar clave API** (abajo a la izquierda) y volvé a enviarlo para activar la respuesta real, la Computadora, el sandbox JS y la delegación entre Dots.`;
 
   for (const chunk of demoResponse.split(/(?<=\s)/)) {
     reply.content += chunk;
@@ -446,7 +534,7 @@ export async function sendMessage(rawText, runOpts = {}) {
     pendingAttachments = [];
     renderAttachmentTray();
   }
-  if (!text && !atts.length) return;
+  if (!text && !atts.length) return null;
 
   let th;
   let dot;
@@ -454,7 +542,7 @@ export async function sendMessage(rawText, runOpts = {}) {
     dot = state.dots.find(d => d.id === runOpts.targetDotId) || getActiveDot();
     th = state.threads.find(t => t.dotId === dot.id);
     if (!th) {
-      th = { id: uid(), dotId: dot.id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+      th = { id: uid(), dotId: dot.id, spaceId: state.activeSpaceId, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
       state.threads.unshift(th);
     }
   } else {
@@ -464,7 +552,8 @@ export async function sendMessage(rawText, runOpts = {}) {
 
   const mentionMatch = text.match(/^@([a-zA-Z0-9_-]+)\s+([\s\S]+)/);
   if (mentionMatch) {
-    const target = state.dots.find(d => d.name.toLowerCase() === mentionMatch[1].toLowerCase());
+    const needle = mentionMatch[1].toLowerCase();
+    const target = state.dots.find(d => d.name.toLowerCase() === needle || (d.handle || '').toLowerCase() === needle);
     if (target) {
       dot = target;
       text = mentionMatch[2].trim();
@@ -473,7 +562,7 @@ export async function sendMessage(rawText, runOpts = {}) {
 
   if (isThreadBusy(th.id)) {
     toast(`${dot.name} ya está trabajando en esta conversación. Podés cambiar a otro Dot en el panel izquierdo para darle otra tarea en paralelo.`);
-    return;
+    return null;
   }
 
   if (th.messages.length === 0 && text) {
@@ -525,11 +614,17 @@ export async function sendMessage(rawText, runOpts = {}) {
           updateMessageInDom,
           setSubDotBusy,
           appendConsoleEntry,
-          renderChat
+          renderChat,
+          onSpacesUpdated: () => { renderSpaceSwitcher(); if ($('spacesModal')?.open) renderSpacesModal(); },
+          onMissionsUpdated: () => { renderHeader(); if ($('missionsModal')?.open) renderMissionsModal(); },
+          onApprovalRequested: () => {
+            setRunPhase(th.id, 'Esperando aprobación');
+            renderApprovalsBadges();
+            toast(`🛡️ @${dot.name} espera tu aprobación en la Bandeja`);
+          }
         });
         setRunPhase(th.id, 'Revisando resultado');
 
-        // Si hubo delegación única que ya dejó código en pantalla y no hay otras herramientas, evitar segundo turno innecesario
         if (toolCtx.insertedSubMessages && toolCtx.delegatedDots.length === 1 && observations.length === 1) {
           const singleName = toolCtx.delegatedDots[0];
           const delegated = [...th.messages].reverse().find(m => m.delegatedBy === dot.name && m.content?.trim());
@@ -581,6 +676,27 @@ export async function sendMessage(rawText, runOpts = {}) {
       );
     }
   }
+  return reply;
+}
+
+async function runMissionCycle(mission) {
+  if (!mission || isDotBusy(mission.dotId)) return;
+  const dot = state.dots.find(d => d.id === mission.dotId);
+  if (!dot) return;
+  const prompt = buildMissionPrompt(mission);
+  const reply = await sendMessage(prompt, { targetDotId: mission.dotId, ignoreAttachments: true });
+  const ok = Boolean(reply && !reply.error);
+  await recordMissionRun(mission.id, { ok, summary: reply?.content || '' });
+  if (mission.notifyExternal) {
+    await sendProactiveNotification({
+      dotName: dot.name,
+      title: `Misión "${mission.title}" (ciclo #${mission.runCount})`,
+      message: mission.lastSummary || (ok ? 'Ciclo completado.' : 'El ciclo terminó con error.'),
+      event: 'mission_cycle'
+    });
+  }
+  if ($('missionsModal')?.open) renderMissionsModal();
+  renderHeader();
 }
 
 // ---------- ADJUNTOS ----------
@@ -637,7 +753,7 @@ function selectDot(id) {
     state.activeThreadId = th.id;
     unreadThreads.delete(th.id);
   } else {
-    const newTh = { id: uid(), dotId: id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+    const newTh = { id: uid(), dotId: id, spaceId: state.activeSpaceId, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
     state.threads.unshift(newTh);
     state.activeThreadId = newTh.id;
   }
@@ -654,7 +770,7 @@ function selectThread(id) {
 
 function createNewThread() {
   const dot = getActiveDot();
-  const th = { id: uid(), dotId: dot.id, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
+  const th = { id: uid(), dotId: dot.id, spaceId: state.activeSpaceId, title: 'Nueva sesión', updatedAt: Date.now(), messages: [] };
   state.threads.unshift(th);
   state.activeThreadId = th.id;
   renderSidebar(); renderHeader(); renderChat(); persistState();
@@ -734,6 +850,142 @@ function closeToolsMenu() {
   $('toolsDropdown')?.classList.add('hidden');
 }
 
+// ---------- SPACES MODAL ----------
+
+function renderSpacesModal() {
+  const spaces = ensureDefaultSpaces();
+  const active = getActiveSpace();
+  const sel = $('modalSpaceSelect');
+  if (sel) {
+    sel.innerHTML = spaces.map(s => `<option value="${esc(s.id)}">${esc(s.icon)} ${esc(s.name)}</option>`).join('');
+    sel.value = active.id;
+  }
+  $('btnDeleteSpace')?.classList.toggle('hidden', spaces.length <= 1);
+
+  const pages = listSpacePages(active.id);
+  const listEl = $('spacePagesList');
+  if (listEl) {
+    listEl.innerHTML = pages.length
+      ? pages.map(p => `
+        <div data-action="select-space-page" data-page-id="${esc(p.id)}" class="flex items-center justify-between gap-2 p-2 rounded-xl cursor-pointer border ${activeEditingPageId === p.id ? 'border-indigo-500 bg-indigo-500/10' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117] hover:border-slate-400'}">
+          <div class="min-w-0">
+            <div class="font-semibold truncate">📄 ${esc(p.title)}</div>
+            <div class="text-[10px] text-slate-400 truncate">Por ${esc(p.updatedBy || 'Usuario')}</div>
+          </div>
+          <button type="button" data-action="delete-space-page" data-page-id="${esc(p.id)}" class="text-rose-500 px-1 flex-none">✕</button>
+        </div>`).join('')
+      : '<p class="text-slate-400 py-3">Sin páginas todavía. Creá una a la derecha o pedile a un Dot que escriba acá.</p>';
+  }
+  const current = pages.find(p => p.id === activeEditingPageId) || pages[0] || null;
+  if (current && !activeEditingPageId) {
+    activeEditingPageId = current.id;
+    $('spacePageTitle').value = current.title;
+    $('spacePageContent').value = current.content;
+  }
+}
+
+function openSpacesModal() {
+  activeEditingPageId = null;
+  renderSpacesModal();
+  const modal = $('spacesModal');
+  if (!modal.open) modal.showModal();
+}
+
+// ---------- BANDEJA DE APROBACIONES MODAL ----------
+
+function renderApprovalsModal() {
+  const items = getAllApprovals();
+  const list = $('approvalsList');
+  if (!list) return;
+  if (!items.length) {
+    list.innerHTML = '<div class="text-center text-slate-400 py-8">No hay solicitudes de aprobación pendientes ni recientes.</div>';
+    return;
+  }
+  list.innerHTML = items.map(a => {
+    const isPending = a.status === 'pending';
+    const badgeCls = isPending
+      ? 'bg-amber-500/15 text-amber-500'
+      : (a.status === 'approved' ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500');
+    const badgeText = isPending ? '⏳ Pendiente' : (a.status === 'approved' ? '✓ Aprobada' : '✕ Rechazada');
+    const payloadStr = a.payload ? JSON.stringify(a.payload, null, 2).slice(0, 400) : '';
+    return `
+      <div class="p-3 rounded-xl border ${isPending ? 'border-amber-500/40 bg-amber-500/5' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0d1117]'} space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-semibold truncate">@${esc(a.dotName)} · ${esc(a.title)}</div>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold flex-none ${badgeCls}">${badgeText}</span>
+        </div>
+        ${a.summary ? `<p class="text-[11px] text-slate-500 dark:text-slate-400">${esc(a.summary)}</p>` : ''}
+        ${payloadStr ? `<pre class="p-2 rounded-lg bg-slate-950/80 text-slate-300 text-[10px] font-mono overflow-x-auto max-h-28">${esc(payloadStr)}</pre>` : ''}
+        ${isPending ? `
+          <div class="flex items-center gap-2 pt-1">
+            <input type="text" data-approval-note="${esc(a.id)}" placeholder="Nota opcional para el Dot…" class="flex-1 rounded-lg px-2.5 py-1.5 bg-white dark:bg-[#161b26] border border-slate-200 dark:border-slate-700 text-[11px]">
+            <button type="button" data-action="reject-approval" data-approval-id="${esc(a.id)}" class="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-500 hover:bg-rose-500/10 font-semibold">Rechazar</button>
+            <button type="button" data-action="approve-approval" data-approval-id="${esc(a.id)}" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Aprobar</button>
+          </div>` : (a.note ? `<div class="text-[10px] text-slate-400">Nota: ${esc(a.note)}</div>` : '')}
+      </div>`;
+  }).join('');
+}
+
+function openApprovalsModal() {
+  renderApprovalsModal();
+  const modal = $('approvalsModal');
+  if (!modal.open) modal.showModal();
+}
+
+// ---------- MISIONES AUTÓNOMAS MODAL ----------
+
+function renderMissionsModal() {
+  const prevDot = $('missionDotId')?.value;
+  if ($('missionDotId')) {
+    $('missionDotId').innerHTML = state.dots.map(d => `<option value="${esc(d.id)}">${esc(d.name)} (@${esc(d.handle || d.name.toLowerCase())})</option>`).join('');
+    if (prevDot && state.dots.some(d => d.id === prevDot)) $('missionDotId').value = prevDot;
+  }
+  const missions = ensureMissionsState();
+  const list = $('missionsList');
+  if (!list) return;
+  if (!missions.length) {
+    list.innerHTML = '<div class="text-center text-slate-400 py-6">No hay misiones activas. Creá una arriba para que tus Dots trabajen en segundo plano con continuidad.</div>';
+    return;
+  }
+  list.innerHTML = missions.map(m => {
+    const dot = state.dots.find(d => d.id === m.dotId);
+    const statusMap = {
+      active: { text: '● Activa', cls: 'bg-emerald-500/15 text-emerald-500' },
+      paused: { text: '⏸ Pausada', cls: 'bg-slate-500/15 text-slate-400' },
+      waiting_approval: { text: '🛡️ Esperando aprobación', cls: 'bg-amber-500/15 text-amber-500' },
+      completed: { text: '✓ Completada', cls: 'bg-indigo-500/15 text-indigo-400' }
+    };
+    const st = statusMap[m.status] || statusMap.active;
+    const msHtml = (m.milestones || []).length
+      ? `<div class="flex flex-wrap gap-1 pt-1">${m.milestones.map(ms => `<span class="px-2 py-0.5 rounded-md text-[10px] ${ms.done ? 'bg-emerald-500/15 text-emerald-500 line-through' : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-300'}">${ms.done ? '✓' : '○'} ${esc(ms.text)}</span>`).join('')}</div>`
+      : '';
+    return `
+      <div class="p-3 rounded-xl bg-slate-50 dark:bg-[#0d1117] border border-slate-200 dark:border-slate-800 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-semibold truncate">${esc(m.title)}</div>
+            <div class="text-[10px] text-slate-400">@${esc(dot?.handle || dot?.name || 'dot')} · cada ${esc(m.intervalMin)} min · ${m.runCount || 0} ciclo(s)</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold flex-none ${st.cls}">${st.text}</span>
+        </div>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">${esc(m.goal)}</p>
+        ${msHtml}
+        ${m.lastSummary ? `<div class="text-[10px] p-2 rounded-lg bg-white dark:bg-[#161b26] border border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-300">Último reporte: ${esc(m.lastSummary.slice(0, 180))}${m.lastSummary.length > 180 ? '…' : ''}</div>` : ''}
+        <div class="flex items-center justify-end gap-1.5 pt-1">
+          <button type="button" data-action="run-mission-now" data-mission-id="${esc(m.id)}" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-[10px]">▶ Ejecutar ahora</button>
+          <button type="button" data-action="toggle-mission" data-mission-id="${esc(m.id)}" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[10px] font-medium">${m.status === 'active' ? 'Pausar' : 'Reanudar'}</button>
+          <button type="button" data-action="delete-mission" data-mission-id="${esc(m.id)}" class="px-2 py-1 rounded-lg text-rose-500 hover:bg-rose-500/10 text-[10px]">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function openMissionsModal() {
+  renderMissionsModal();
+  const modal = $('missionsModal');
+  if (!modal.open) modal.showModal();
+}
+
 // ---------- CARPETA LOCAL PC ----------
 
 async function mountLocalFolder() {
@@ -772,7 +1024,7 @@ async function mountLocalFolder() {
   inp.click();
 }
 
-// ---------- BÓVEDA DE APIS (CON BORRADOR TRANSACCIONAL PARA "CANCELAR") ----------
+// ---------- BÓVEDA DE APIS + BACKUP PORTÁTIL ----------
 
 function shouldShowBaseInput(p) {
   return ['openai', 'groq', 'xkiro', 'nvidia', 'qwen', 'kimi', 'glm', 'deepseek'].includes(p);
@@ -801,6 +1053,7 @@ function syncDraftVaultFromInputs() {
   };
   settingsDraft.corsBridge = $('cfgCorsBridge').checked;
   settingsDraft.corsProxyUrl = normalizeProxyBase($('cfgCorsProxy').value);
+  settingsDraft.proactiveWebhookUrl = $('cfgProactiveWebhook').value.trim();
 }
 
 function renderVaultStatusGrid() {
@@ -868,6 +1121,7 @@ function openGlobalSettings() {
   $('cfgAutoFailover').checked = settingsDraft.autoFailover !== false;
   $('cfgCorsBridge').checked = settingsDraft.corsBridge !== false;
   $('cfgCorsProxy').value = settingsDraft.corsProxyUrl || '';
+  $('cfgProactiveWebhook').value = settingsDraft.proactiveWebhookUrl || '';
   $('cfgBaseWrap').classList.toggle('hidden', !shouldShowBaseInput(editingProviderKey));
   onRoutingModeChange();
   $('keyTestResult').classList.add('hidden');
@@ -893,7 +1147,8 @@ async function saveGlobalSettings() {
     theme: $('cfgTheme').value,
     autoFailover: $('cfgAutoFailover').checked,
     corsBridge: $('cfgCorsBridge').checked,
-    corsProxyUrl: normalizeProxyBase($('cfgCorsProxy').value)
+    corsProxyUrl: normalizeProxyBase($('cfgCorsProxy').value),
+    proactiveWebhookUrl: $('cfgProactiveWebhook').value.trim()
   };
   settingsDraft = null;
   applyTheme();
@@ -932,13 +1187,12 @@ async function testCurrentProviderKey() {
   box.className = 'text-[11px] pt-1 text-slate-400';
   box.textContent = `Probando conexión con ${PROVIDERS[p].short} (modelo: ${initialModel})...`;
 
-  // Aplicar temporalmente proxy/bridge del borrador para la prueba sin guardar
   const prevProxy = state.cfg.corsProxyUrl;
   const prevBridge = state.cfg.corsBridge;
   state.cfg.corsProxyUrl = settingsDraft.corsProxyUrl;
   state.cfg.corsBridge = settingsDraft.corsBridge;
   try {
-    const dummyReply = { content: '', tools: [] };
+    const dummyReply = { content: '', tools: [], toolCalls: [] };
     const creds = {
       provider: p,
       key: entry.key,
@@ -980,36 +1234,83 @@ async function copyWorkerTemplate() {
     const code = res.ok ? await res.text() : '';
     if (!code) throw new Error('No se pudo leer worker.js');
     await navigator.clipboard.writeText(code);
-    toast('Código worker.js seguro copiado — pegalo en Cloudflare Workers y poné su URL arriba');
+    toast('Código worker.js seguro copiado — pegalo en Cloudflare Workers');
   } catch {
     toast('No se pudo copiar worker.js automáticamente al portapapeles');
   }
 }
 
-// ---------- PERFIL DEL DOT ----------
+// ---------- PERFIL DEL DOT + AVATAR CUSTOMIZER ----------
+
+function updateProfileCustomPreview() {
+  const preview = $('profileCustomPreview');
+  if (!preview) return;
+  const activeColorBtn = $('profileColorPicker')?.querySelector('.border-white');
+  const color = activeColorBtn ? activeColorBtn.dataset.color : '#f97316';
+  const useCustom = $('profileUseCustomAvatar')?.checked;
+  if (useCustom) {
+    preview.src = buildDotAvatarDataUri({
+      color,
+      appearance: {
+        shape: $('profileShape')?.value || 'orb',
+        eyes: $('profileEyes')?.value || 'classic',
+        accessory: $('profileAccessory')?.value || 'none'
+      }
+    });
+  } else {
+    const activeAvatarBtn = $('profileAvatarPicker')?.querySelector('.border-indigo-500');
+    preview.src = activeAvatarBtn ? activeAvatarBtn.dataset.avatar : DOT_AVATARS[0].src;
+  }
+}
+
+function populateAvatarCustomizerSelects() {
+  if ($('profileShape') && !$('profileShape').options.length) {
+    $('profileShape').innerHTML = AVATAR_SHAPES.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+  }
+  if ($('profileEyes') && !$('profileEyes').options.length) {
+    $('profileEyes').innerHTML = AVATAR_EYES.map(e => `<option value="${esc(e.id)}">${esc(e.label)}</option>`).join('');
+  }
+  if ($('profileAccessory') && !$('profileAccessory').options.length) {
+    $('profileAccessory').innerHTML = AVATAR_ACCESSORIES.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('');
+  }
+}
 
 function openDotModal(dotId = null) {
+  populateAvatarCustomizerSelects();
   const dot = dotId ? state.dots.find(d => d.id === dotId) : null;
+  const appearance = defaultAppearanceForDot(dot);
+
   $('profileDotId').value = dot ? dot.id : '';
   $('dotProfileTitle').textContent = dot ? `Editar ${dot.name}` : 'Nuevo Dot';
   $('profileDotName').value = dot ? dot.name : '';
+  $('profileDotHandle').value = dot ? (dot.handle || sanitizeHandle(dot.name)) : '';
   $('profileDotRole').value = dot ? dot.role : 'Especialista';
+  $('profileDotAutonomy').value = dot ? (dot.autonomy || 'balanced') : 'balanced';
   $('profileDotModel').value = dot ? (dot.model || '') : '';
   $('profileDotTemp').value = dot ? String(dot.temp ?? 0.7) : '0.7';
   $('profileTempVal').textContent = $('profileDotTemp').value;
   $('profileDotSystem').value = dot ? dot.system : 'Sos un agente autónomo experto. Respondé con precisión y claridad.';
   $('btnDeleteDot').classList.toggle('hidden', !dot || state.dots.length <= 1);
+
+  $('profileUseCustomAvatar').checked = Boolean(dot?.useCustomAvatar || dot?.avatar === 'custom');
+  $('profileShape').value = appearance.shape;
+  $('profileEyes').value = appearance.eyes;
+  $('profileAccessory').value = appearance.accessory;
+
   const chosenColor = dot ? dot.color : DOT_COLORS[state.dots.length % DOT_COLORS.length];
-  const chosenAvatar = dot ? getDotAvatar(dot) : DOT_AVATARS[state.dots.length % DOT_AVATARS.length].src;
+  const chosenClassicAvatar = (dot && dot.avatar && dot.avatar !== 'custom')
+    ? dot.avatar
+    : DOT_AVATARS[state.dots.length % DOT_AVATARS.length].src;
 
   $('profileAvatarPicker').innerHTML = DOT_AVATARS.map(a => `
-    <button type="button" data-action="pick-avatar" data-avatar="${esc(a.src)}" data-suggested-color="${esc(a.color)}" class="flex flex-col items-center gap-1 p-2 rounded-xl border-2 transition ${a.src === chosenAvatar ? 'border-indigo-500 bg-indigo-500/10 scale-[1.03]' : 'border-slate-200 dark:border-slate-800 hover:border-slate-400'}">
-      <img src="${esc(a.src)}" alt="${esc(a.label)}" class="dot-mascot dot-mascot-idle w-11 h-11">
+    <button type="button" data-action="pick-avatar" data-avatar="${esc(a.src)}" data-suggested-color="${esc(a.color)}" class="flex flex-col items-center gap-1 p-1.5 rounded-xl border-2 transition ${a.src === chosenClassicAvatar ? 'border-indigo-500 bg-indigo-500/10 scale-[1.03]' : 'border-slate-200 dark:border-slate-800 hover:border-slate-400'}">
+      <img src="${esc(a.src)}" alt="${esc(a.label)}" class="dot-mascot dot-mascot-idle w-9 h-9">
       <span class="text-[10px] font-medium text-slate-500 dark:text-slate-400">${esc(a.label)}</span>
     </button>`).join('');
 
-  $('profileColorPicker').innerHTML = DOT_COLORS.map(c => `<button type="button" data-action="pick-color" data-color="${esc(c)}" class="w-6 h-6 rounded-full border-2 ${c === chosenColor ? 'border-white scale-110' : 'border-transparent'}" style="background:${esc(c)}"></button>`).join('');
+  $('profileColorPicker').innerHTML = DOT_COLORS.map(c => `<button type="button" data-action="pick-color" data-color="${esc(c)}" class="w-5 h-5 rounded-full border-2 ${c === chosenColor ? 'border-white scale-110' : 'border-transparent'}" style="background:${esc(c)}"></button>`).join('');
 
+  updateProfileCustomPreview();
   const modal = $('dotProfileModal');
   if (!modal.open) modal.showModal();
 }
@@ -1017,6 +1318,7 @@ function openDotModal(dotId = null) {
 function selectDotColorBtn(btn) {
   $('profileColorPicker').querySelectorAll('button').forEach(b => b.classList.remove('border-white', 'scale-110'));
   btn.classList.add('border-white', 'scale-110');
+  updateProfileCustomPreview();
 }
 
 function selectDotAvatarBtn(btn) {
@@ -1026,28 +1328,40 @@ function selectDotAvatarBtn(btn) {
   });
   btn.classList.remove('border-slate-200', 'dark:border-slate-800');
   btn.classList.add('border-indigo-500', 'bg-indigo-500/10', 'scale-[1.03]');
+  $('profileUseCustomAvatar').checked = false;
   const suggested = btn.dataset.suggestedColor;
   const matchColorBtn = suggested ? $('profileColorPicker').querySelector(`[data-color="${CSS.escape(suggested)}"]`) : null;
   if (matchColorBtn) selectDotColorBtn(matchColorBtn);
+  updateProfileCustomPreview();
 }
 
 async function saveDotProfile() {
   const id = $('profileDotId').value;
   const name = $('profileDotName').value.trim() || 'Dot';
+  const handle = sanitizeHandle($('profileDotHandle').value || name, sanitizeHandle(name));
   const role = $('profileDotRole').value.trim() || 'Agente';
+  const autonomy = $('profileDotAutonomy').value || 'balanced';
   const model = $('profileDotModel').value.trim();
   const temp = Number($('profileDotTemp').value);
   const system = $('profileDotSystem').value.trim();
   const activeColorBtn = $('profileColorPicker').querySelector('.border-white');
   const color = activeColorBtn ? activeColorBtn.dataset.color : '#f97316';
+  const useCustomAvatar = $('profileUseCustomAvatar').checked;
   const activeAvatarBtn = $('profileAvatarPicker').querySelector('.border-indigo-500');
-  const avatar = activeAvatarBtn ? activeAvatarBtn.dataset.avatar : DOT_AVATARS[0].src;
+  const avatar = useCustomAvatar ? 'custom' : (activeAvatarBtn ? activeAvatarBtn.dataset.avatar : DOT_AVATARS[0].src);
+  const appearance = {
+    shape: $('profileShape').value || 'orb',
+    eyes: $('profileEyes').value || 'classic',
+    accessory: $('profileAccessory').value || 'none'
+  };
 
   if (id) {
     const idx = state.dots.findIndex(d => d.id === id);
-    if (idx >= 0) state.dots[idx] = { ...state.dots[idx], name, role, model, temp, system, color, avatar };
+    if (idx >= 0) {
+      state.dots[idx] = { ...state.dots[idx], name, handle, role, autonomy, model, temp, system, color, avatar, useCustomAvatar, appearance };
+    }
   } else {
-    const newDot = { id: uid(), name, role, model, temp, system, color, avatar };
+    const newDot = { id: uid(), name, handle, role, autonomy, model, temp, system, color, avatar, useCustomAvatar, appearance };
     state.dots.push(newDot);
     state.activeDotId = newDot.id;
     createNewThread();
@@ -1060,9 +1374,8 @@ async function deleteDotProfile() {
   const id = $('profileDotId').value;
   if (!id || state.dots.length <= 1) return;
   const target = state.dots.find(d => d.id === id);
-  if (target && !confirm(`¿Eliminar a "${target.name}" y todos sus hilos, memorias y rutinas?`)) return;
+  if (target && !confirm(`¿Eliminar a "${target.name}" y todos sus hilos, memorias y misiones?`)) return;
 
-  // Abortar ejecuciones activas y limpiar hilos, memorias, documentos y rutinas huérfanas
   const orphanedThreadIds = state.threads.filter(t => t.dotId === id).map(t => t.id);
   for (const tid of orphanedThreadIds) {
     const run = activeRuns.get(tid);
@@ -1076,7 +1389,7 @@ async function deleteDotProfile() {
   state.threads = state.threads.filter(t => t.dotId !== id);
   delete state.memories[id];
   delete state.knowledgeDocs[id];
-  state.schedules = (state.schedules || []).filter(s => s.dotId !== id);
+  state.missions = ensureMissionsState().filter(m => m.dotId !== id);
   state.dots = state.dots.filter(d => d.id !== id);
   if (state.activeDotId === id) {
     state.activeDotId = state.dots[0].id;
@@ -1088,7 +1401,7 @@ async function deleteDotProfile() {
   toast('Dot eliminado');
 }
 
-// ---------- MEMORIA & CONOCIMIENTO (SIN showModal() DUPLICADO) ----------
+// ---------- MEMORIA & CONOCIMIENTO ----------
 
 function renderMemoryModal() {
   const dot = getActiveDot();
@@ -1151,46 +1464,6 @@ async function removeKnowledgeDoc(idx) {
   renderHeader();
 }
 
-// ---------- RUTINAS AUTÓNOMAS (SIN showModal() DUPLICADO) ----------
-
-function renderScheduleModal() {
-  const prevDot = $('schedDotId').value;
-  $('schedDotId').innerHTML = state.dots.map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
-  if (prevDot && state.dots.some(d => d.id === prevDot)) $('schedDotId').value = prevDot;
-
-  $('schedulesList').innerHTML = (state.schedules || []).length
-    ? state.schedules.map((s, i) => {
-        const d = state.dots.find(x => x.id === s.dotId);
-        return `<div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-[#0d1117]"><div><b>${esc(d?.name || 'Dot')}</b> (c/${esc(s.interval)}m): ${esc(s.prompt)}</div><button type="button" data-action="remove-schedule" data-idx="${i}" class="text-rose-500 px-1">✕</button></div>`;
-      }).join('')
-    : '<p class="text-slate-400">No hay rutinas programadas.</p>';
-}
-
-function openScheduleModal() {
-  renderScheduleModal();
-  const modal = $('scheduleModal');
-  if (!modal.open) modal.showModal();
-}
-
-async function addSchedule() {
-  const dotId = $('schedDotId').value;
-  const interval = Number($('schedInterval').value);
-  const prompt = $('schedPrompt').value.trim();
-  if (!prompt) return;
-  state.schedules.push({ id: uid(), dotId, interval, prompt, lastRun: Date.now() });
-  $('schedPrompt').value = '';
-  await persistState();
-  renderScheduleModal();
-  renderHeader();
-}
-
-async function removeSchedule(idx) {
-  state.schedules.splice(idx, 1);
-  await persistState();
-  renderScheduleModal();
-  renderHeader();
-}
-
 // ---------- CASA DE DOTS 3D ----------
 
 function dotWorldRun(dot) {
@@ -1211,6 +1484,7 @@ function dotWorldPayload() {
   return {
     dots: (state.dots || []).map(d => ({
       id: d.id, name: d.name, role: d.role, color: d.color,
+      appearance: defaultAppearanceForDot(d),
       ...dotWorldRun(d)
     })),
     activeId: state.activeDotId
@@ -1250,7 +1524,6 @@ function openDotWorld() {
   }
 }
 
-// Puente llamado desde dot-world.js cuando el usuario hace clic sobre un personaje 3D
 window.selectDotFromWorld = id => {
   selectDot(id);
   renderDotWorld();
@@ -1259,21 +1532,31 @@ window.selectDotFromWorld = id => {
 // ---------- ACTUALIZACIÓN PWA ----------
 
 function applyAppUpdate() {
-  if (!waitingServiceWorker) return;
-  waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
-  if (!updateReloading && navigator.serviceWorker) {
+  $('updateBanner')?.classList.add('hidden');
+  if (waitingServiceWorker && waitingServiceWorker.state !== 'activated') {
+    try { waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' }); } catch {}
+  }
+  if (!updateReloading) {
     updateReloading = true;
-    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    navigator.serviceWorker?.addEventListener('controllerchange', () => location.reload(), { once: true });
+    setTimeout(() => location.reload(), 600);
   }
 }
 
 // ---------- VINCULACIÓN DE EVENTOS ----------
 
 function bindDomEvents() {
-  // Sidebar & Header
+  // Sidebar & Space Switcher
   $('leftBackdrop')?.addEventListener('click', () => toggleLeftSidebar(false));
   $('btnOpenLeftSidebar')?.addEventListener('click', () => toggleLeftSidebar(true));
   $('btnCreateDot')?.addEventListener('click', () => openDotModal());
+  $('activeSpaceSelector')?.addEventListener('change', e => {
+    setActiveSpace(e.target.value);
+    persistState();
+    renderSpaceSwitcher();
+    toast(`Space activo: ${getActiveSpace().name}`);
+  });
+  $('btnOpenSpacesSidebar')?.addEventListener('click', () => openSpacesModal());
   $('btnToggleSelectThreads')?.addEventListener('click', () => toggleThreadSelectMode());
   $('btnNewThread')?.addEventListener('click', () => createNewThread());
   $('btnDeleteSelectedThreads')?.addEventListener('click', () => deleteSelectedThreads());
@@ -1284,16 +1567,19 @@ function bindDomEvents() {
   $('headerAvatar')?.addEventListener('click', () => openDotModal(getActiveDot().id));
 
   // Header action buttons
+  $('btnApprovalsHeader')?.addEventListener('click', () => openApprovalsModal());
   $('btnVoiceCall')?.addEventListener('click', () => openVoiceCallModal());
   $('btnWorld')?.addEventListener('click', () => openDotWorld());
   $('btnComputer')?.addEventListener('click', () => { closeToolsMenu(); toggleComputerPanel(); });
   $('btnToolsMenu')?.addEventListener('click', e => { e.stopPropagation(); $('toolsDropdown').classList.toggle('hidden'); });
 
   // Tools menu items
+  $('btnMenuSpaces')?.addEventListener('click', () => { closeToolsMenu(); openSpacesModal(); });
+  $('btnMenuMissions')?.addEventListener('click', () => { closeToolsMenu(); openMissionsModal(); });
+  $('btnMenuApprovals')?.addEventListener('click', () => { closeToolsMenu(); openApprovalsModal(); });
   $('btnMenuVault')?.addEventListener('click', () => { closeToolsMenu(); window.MisDotsVault?.openModal(); });
   $('btnMenuMemory')?.addEventListener('click', () => { closeToolsMenu(); openMemoryModal(); });
   $('btnMenuMount')?.addEventListener('click', () => { closeToolsMenu(); mountLocalFolder(); });
-  $('btnMenuSchedule')?.addEventListener('click', () => { closeToolsMenu(); openScheduleModal(); });
   $('btnMenuActivity')?.addEventListener('click', () => {
     closeToolsMenu();
     renderActivityPanel();
@@ -1316,9 +1602,9 @@ function bindDomEvents() {
     const popup = $('mentionPopup');
     if (m) {
       const q = m[1].toLowerCase();
-      const matches = state.dots.filter(d => d.name.toLowerCase().startsWith(q));
+      const matches = state.dots.filter(d => d.name.toLowerCase().startsWith(q) || (d.handle || '').toLowerCase().startsWith(q));
       popup.classList.toggle('hidden', matches.length === 0);
-      popup.innerHTML = matches.map(d => `<button type="button" data-action="insert-mention" data-mention="${esc(d.name)}" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium flex items-center gap-1.5"><img src="${esc(getDotAvatar(d))}" alt="${esc(d.name)}" class="w-4 h-4 object-contain">@${esc(d.name)}</button>`).join('');
+      popup.innerHTML = matches.map(d => `<button type="button" data-action="insert-mention" data-mention="${esc(d.handle || d.name)}" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium flex items-center gap-1.5"><img src="${esc(getDotAvatar(d))}" alt="${esc(d.name)}" class="w-4 h-4 object-contain">@${esc(d.handle || d.name)}</button>`).join('');
     } else {
       popup.classList.add('hidden');
     }
@@ -1343,11 +1629,27 @@ function bindDomEvents() {
     sendMessage(val);
   });
 
-  // Computer panel
+  // Computer 2.0 controls
   $('artifactSelector')?.addEventListener('change', e => selectArtifact(e.target.value));
   $('tabPreview')?.addEventListener('click', () => setComputerTab('preview'));
   $('tabCode')?.addEventListener('click', () => setComputerTab('code'));
+  $('tabBrowser')?.addEventListener('click', () => setComputerTab('browser'));
   $('tabConsole')?.addEventListener('click', () => setComputerTab('console'));
+  $('btnApplyCodeEdit')?.addEventListener('click', () => applyEditedArtifactCode(toast));
+  $('btnSaveCodeFolder')?.addEventListener('click', () => saveArtifactToFolder(toast));
+  $('codeEditor')?.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      applyEditedArtifactCode(toast);
+    }
+  });
+  $('btnBrowserGo')?.addEventListener('click', () => navigateDotBrowser($('browserUrlInput').value));
+  $('browserUrlInput')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      navigateDotBrowser($('browserUrlInput').value);
+    }
+  });
   $('btnCopyArtifact')?.addEventListener('click', () => copyArtifactCode(toast));
   $('btnDownloadArtifact')?.addEventListener('click', () => downloadArtifact());
   $('btnReloadArtifact')?.addEventListener('click', () => reloadComputerPreview());
@@ -1364,8 +1666,86 @@ function bindDomEvents() {
   });
   $('btnClearConsole')?.addEventListener('click', () => clearComputerConsole());
 
+  // Spaces modal controls
+  $('btnCloseSpaces')?.addEventListener('click', () => $('spacesModal').close());
+  $('modalSpaceSelect')?.addEventListener('change', e => {
+    setActiveSpace(e.target.value);
+    activeEditingPageId = null;
+    $('spacePageTitle').value = '';
+    $('spacePageContent').value = '';
+    persistState();
+    renderSpaceSwitcher();
+    renderSpacesModal();
+  });
+  $('btnCreateSpace')?.addEventListener('click', async () => {
+    const name = $('newSpaceName').value.trim();
+    if (!name) return;
+    await createSpace({ name });
+    $('newSpaceName').value = '';
+    activeEditingPageId = null;
+    $('spacePageTitle').value = '';
+    $('spacePageContent').value = '';
+    renderSpaceSwitcher();
+    renderSpacesModal();
+    toast(`Space "${name}" creado`);
+  });
+  $('btnDeleteSpace')?.addEventListener('click', async () => {
+    const active = getActiveSpace();
+    if (!confirm(`¿Eliminar el Space "${active.name}" y todas sus páginas?`)) return;
+    await deleteSpace(active.id);
+    activeEditingPageId = null;
+    renderSpaceSwitcher();
+    renderSpacesModal();
+    toast('Space eliminado');
+  });
+  $('btnNewSpacePage')?.addEventListener('click', () => {
+    activeEditingPageId = null;
+    $('spacePageTitle').value = '';
+    $('spacePageContent').value = '';
+    $('spacePageTitle').focus();
+  });
+  $('btnSaveSpacePage')?.addEventListener('click', async () => {
+    const title = $('spacePageTitle').value.trim();
+    const content = $('spacePageContent').value;
+    if (!title) { toast('Ingresá un título para la página'); return; }
+    const res = await upsertSpacePage({ title, content, updatedBy: 'Usuario' });
+    activeEditingPageId = res.page.id;
+    renderSpaceSwitcher();
+    renderSpacesModal();
+    toast(`Página "${res.page.title}" guardada`);
+  });
+
+  // Approvals modal controls
+  $('btnCloseApprovals')?.addEventListener('click', () => $('approvalsModal').close());
+  $('btnClearResolvedApprovals')?.addEventListener('click', async () => {
+    await clearResolvedApprovals();
+    renderApprovalsModal();
+  });
+
+  // Missions modal controls
+  $('btnCloseMissions')?.addEventListener('click', () => $('missionsModal').close());
+  $('btnAddMission')?.addEventListener('click', async () => {
+    const goal = $('missionGoal').value.trim();
+    if (!goal) { toast('Describí el objetivo de la misión'); return; }
+    await createMission({
+      dotId: $('missionDotId').value,
+      title: $('missionTitle').value.trim() || goal.slice(0, 44),
+      goal,
+      intervalMin: Number($('missionInterval').value),
+      milestones: $('missionMilestones').value,
+      notifyExternal: $('missionNotifyExternal').checked
+    });
+    $('missionTitle').value = '';
+    $('missionGoal').value = '';
+    $('missionMilestones').value = '';
+    renderMissionsModal();
+    renderHeader();
+    toast('Misión Autónoma activada');
+  });
+
   // PWA update banner
   $('btnApplyUpdate')?.addEventListener('click', () => applyAppUpdate());
+  $('btnDismissUpdate')?.addEventListener('click', () => $('updateBanner')?.classList.add('hidden'));
 
   // Casa 3D controls
   $('btnWorldLeft')?.addEventListener('click', () => window.DotWorld?.rotate('left'));
@@ -1374,7 +1754,6 @@ function bindDomEvents() {
   $('btnWorldReset')?.addEventListener('click', () => window.DotWorld?.setCameraPreset?.(0.62, 0.96, 18));
   $('btnCloseWorld')?.addEventListener('click', () => $('dotWorldModal')?.close());
   $('dotWorldModal')?.addEventListener('close', () => window.DotWorld?.close());
-
   window.addEventListener('dotworld-ready', () => {
     if (window._dotWorldPending && $('dotWorldModal')?.open) {
       window._dotWorldPending = false;
@@ -1382,7 +1761,7 @@ function bindDomEvents() {
     }
   });
 
-  // Global Settings modal
+  // Global Settings modal + Proactive Webhook + Backup
   $('btnCloseSettings')?.addEventListener('click', () => { settingsDraft = null; $('globalSettingsModal').close(); });
   $('btnCancelSettings')?.addEventListener('click', () => { settingsDraft = null; $('globalSettingsModal').close(); });
   $('globalSettingsModal')?.addEventListener('close', () => { settingsDraft = null; });
@@ -1430,6 +1809,51 @@ function bindDomEvents() {
     toast(`Lista de ${PROVIDERS[p].short} restaurada`);
   });
   $('btnCopyWorker')?.addEventListener('click', () => copyWorkerTemplate());
+  $('btnTestProactiveWebhook')?.addEventListener('click', async () => {
+    syncDraftVaultFromInputs();
+    const prev = state.cfg.proactiveWebhookUrl;
+    const prevProxy = state.cfg.corsProxyUrl;
+    state.cfg.proactiveWebhookUrl = settingsDraft.proactiveWebhookUrl;
+    state.cfg.corsProxyUrl = settingsDraft.corsProxyUrl;
+    try {
+      const res = await sendProactiveNotification({
+        dotName: getActiveDot().name,
+        title: 'Prueba de notificación proactiva',
+        message: 'Tus Dots ya pueden enviarte avisos desde Misiones y Aprobaciones.',
+        event: 'test'
+      });
+      toast(res.externalSent ? '✅ Aviso proactivo enviado al webhook' : `⚠️ ${res.error || 'Configurá una URL HTTPS de webhook'}`);
+    } finally {
+      state.cfg.proactiveWebhookUrl = prev;
+      state.cfg.corsProxyUrl = prevProxy;
+    }
+  });
+  $('btnExportBackup')?.addEventListener('click', () => {
+    const data = exportStudioBackup({ includeKeys: false });
+    const blobUrl = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `mis-dots-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    toast('Respaldo portátil descargado (sin claves API)');
+  });
+  $('btnImportBackup')?.addEventListener('click', () => $('backupFileInput')?.click());
+  $('backupFileInput')?.addEventListener('change', async e => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      const summary = await importStudioBackup(await f.text());
+      ensureDefaultSpaces();
+      ensureMissionsState();
+      ensureApprovalsState();
+      renderSidebar(); renderHeader(); renderChat();
+      toast(`✅ Respaldo importado (${summary.dots} Dots · ${summary.spaces} Spaces · ${summary.missions} Misiones)`);
+    } catch (err) {
+      toast(`❌ Error importando respaldo: ${err.message}`);
+    }
+  });
   $('btnResetAll')?.addEventListener('click', () => resetAllData());
   $('btnSaveSettings')?.addEventListener('click', () => saveGlobalSettings());
 
@@ -1440,26 +1864,28 @@ function bindDomEvents() {
   $('btnUploadKnowledge')?.addEventListener('click', () => $('knowledgeFileInput').click());
   $('knowledgeFileInput')?.addEventListener('change', e => uploadKnowledgeDoc(e.target));
 
-  // Schedule modal
-  $('btnCloseSchedule')?.addEventListener('click', () => $('scheduleModal').close());
-  $('btnAddSchedule')?.addEventListener('click', () => addSchedule());
-
   // Activity modal
   $('btnCloseActivity')?.addEventListener('click', () => $('activityModal').close());
 
-  // Dot profile modal
+  // Dot profile modal + live customizer preview
   $('btnCloseDotProfile')?.addEventListener('click', () => $('dotProfileModal').close());
   $('btnCancelDotProfile')?.addEventListener('click', () => $('dotProfileModal').close());
   $('btnSaveDotProfile')?.addEventListener('click', () => saveDotProfile());
   $('btnDeleteDot')?.addEventListener('click', () => deleteDotProfile());
   $('profileDotTemp')?.addEventListener('input', e => { $('profileTempVal').textContent = e.target.value; });
+  ['profileUseCustomAvatar', 'profileShape', 'profileEyes', 'profileAccessory'].forEach(id => {
+    $(id)?.addEventListener('change', () => {
+      if (id !== 'profileUseCustomAvatar') $('profileUseCustomAvatar').checked = true;
+      updateProfileCustomPreview();
+    });
+  });
 
   // Voice call modal
   $('btnToggleMic')?.addEventListener('click', () => toggleVoiceMute());
   $('btnEndVoiceCall')?.addEventListener('click', () => endVoiceCall(true));
 
-  // Delegación global de eventos para elementos dinámicos (anti-XSS, sin onclick inline)
-  document.addEventListener('click', e => {
+  // Delegación global de eventos
+  document.addEventListener('click', async e => {
     const target = e.target.closest('[data-action], [data-quick-prompt]');
     if (!e.target.closest('#toolsDropdown') && !e.target.closest('#btnToolsMenu')) {
       closeToolsMenu();
@@ -1496,6 +1922,26 @@ function bindDomEvents() {
         if (codeEl) openCodeInComputer(codeEl.textContent, target.dataset.lang || 'html');
         break;
       }
+      case 'copy-msg': {
+        const th = getActiveThread();
+        const msg = th.messages.find(m => m.id === target.dataset.msgId);
+        if (msg?.content) {
+          try { await navigator.clipboard.writeText(msg.content); toast('Respuesta copiada'); } catch {}
+        }
+        break;
+      }
+      case 'regen-msg': {
+        const th = getActiveThread();
+        if (isThreadBusy(th.id)) return;
+        const idx = th.messages.findIndex(m => m.id === target.dataset.msgId);
+        if (idx <= 0) return;
+        const prevUser = [...th.messages.slice(0, idx)].reverse().find(m => m.role === 'user');
+        if (!prevUser) return;
+        th.messages = th.messages.slice(0, idx - (th.messages[idx - 1]?.role === 'user' ? 1 : 0));
+        renderChat();
+        sendMessage(prevUser.content, { ignoreAttachments: true });
+        break;
+      }
       case 'insert-mention': {
         const name = target.dataset.mention || '';
         const inp = $('msgInput');
@@ -1504,6 +1950,61 @@ function bindDomEvents() {
         inp.focus();
         break;
       }
+      case 'select-browser-history':
+        selectBrowserHistory(Number(target.dataset.idx));
+        break;
+      case 'select-space-page': {
+        const page = listSpacePages().find(p => p.id === target.dataset.pageId);
+        if (page) {
+          activeEditingPageId = page.id;
+          $('spacePageTitle').value = page.title;
+          $('spacePageContent').value = page.content;
+          renderSpacesModal();
+        }
+        break;
+      }
+      case 'delete-space-page': {
+        e.stopPropagation();
+        await deleteSpacePage(target.dataset.pageId);
+        if (activeEditingPageId === target.dataset.pageId) {
+          activeEditingPageId = null;
+          $('spacePageTitle').value = '';
+          $('spacePageContent').value = '';
+        }
+        renderSpaceSwitcher();
+        renderSpacesModal();
+        break;
+      }
+      case 'approve-approval':
+      case 'reject-approval': {
+        const id = target.dataset.approvalId;
+        const noteInput = document.querySelector(`[data-approval-note="${CSS.escape(id)}"]`);
+        const note = noteInput ? noteInput.value : '';
+        await resolveApproval(id, action === 'approve-approval', note);
+        renderApprovalsBadges();
+        renderApprovalsModal();
+        toast(action === 'approve-approval' ? '✓ Acción aprobada' : '✕ Acción rechazada');
+        break;
+      }
+      case 'run-mission-now': {
+        const m = ensureMissionsState().find(x => x.id === target.dataset.missionId);
+        if (m) {
+          $('missionsModal').close();
+          toast(`▶ Ejecutando misión "${m.title}"…`);
+          runMissionCycle(m);
+        }
+        break;
+      }
+      case 'toggle-mission':
+        await toggleMissionStatus(target.dataset.missionId);
+        renderMissionsModal();
+        renderHeader();
+        break;
+      case 'delete-mission':
+        await deleteMission(target.dataset.missionId);
+        renderMissionsModal();
+        renderHeader();
+        break;
       case 'view-dot-activity':
         selectDot(target.dataset.dotId);
         $('activityModal').close();
@@ -1541,9 +2042,6 @@ function bindDomEvents() {
       case 'remove-knowledge':
         removeKnowledgeDoc(Number(target.dataset.idx));
         break;
-      case 'remove-schedule':
-        removeSchedule(Number(target.dataset.idx));
-        break;
       case 'select-world-dot':
         selectDot(target.dataset.dotId);
         renderDotWorld();
@@ -1578,6 +2076,7 @@ async function init() {
         autoFailover: true,
         corsBridge: true,
         corsProxyUrl: '',
+        proactiveWebhookUrl: '',
         vault: {}
       }, saved.cfg || {});
       if (!state.cfg.vault) state.cfg.vault = {};
@@ -1591,6 +2090,10 @@ async function init() {
       migrateStateModels();
     }
   } catch {}
+
+  ensureDefaultSpaces();
+  ensureMissionsState();
+  ensureApprovalsState();
 
   try {
     const savedDir = await studioDb.get('local_dir_handle');
@@ -1609,6 +2112,7 @@ async function init() {
   bindDomEvents();
   initComputerListeners();
   initVoiceCallListeners({ sendMessage });
+  onApprovalsChange(() => renderApprovalsBadges());
   renderSidebar();
   renderHeader();
   renderChat();
@@ -1621,15 +2125,16 @@ async function init() {
     });
   }
 
-  // Heartbeat de rutinas autónomas
+  // Heartbeat de Misiones Autónomas Persistentes
   setInterval(() => {
-    if (!state.schedules?.length) return;
+    const missions = ensureMissionsState();
     const now = Date.now();
-    for (const s of state.schedules) {
-      if (!state.dots.some(d => d.id === s.dotId)) continue;
-      if (now - (s.lastRun || 0) >= s.interval * 60 * 1000 && !isDotBusy(s.dotId)) {
-        s.lastRun = now;
-        sendMessage(`[Rutina Autónoma] ${s.prompt}`, { targetDotId: s.dotId, ignoreAttachments: true });
+    for (const m of missions) {
+      if (m.status !== 'active') continue;
+      if (!state.dots.some(d => d.id === m.dotId)) continue;
+      if (now >= (m.nextRunAt || 0) && !isDotBusy(m.dotId)) {
+        m.nextRunAt = now + m.intervalMin * 60 * 1000;
+        runMissionCycle(m);
         break;
       }
     }

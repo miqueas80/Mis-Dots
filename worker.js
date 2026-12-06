@@ -25,6 +25,8 @@ const DEFAULT_ALLOWED_HOST_SUFFIXES = [
   'api.notion.com',
   'api.search.brave.com',
   'slack.com',
+  'hooks.slack.com',
+  'api.telegram.org',
   'discord.com',
   'api.github.com',
   'api.trello.com',
@@ -172,5 +174,22 @@ export default {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
+  },
+
+  // Cron opcional 24/7 en Cloudflare Workers (configurar CRON_WEBHOOK_URL y CRON_MESSAGE en Variables de Entorno)
+  async scheduled(event, env = {}) {
+    const hook = String(env?.CRON_WEBHOOK_URL || '').trim();
+    if (!hook || !/^https:\/\//i.test(hook)) return;
+    const msg = String(env?.CRON_MESSAGE || 'Heartbeat 24/7 de Mis Dots Studio activo.');
+    const body = /discord(?:app)?\.com\/api\/webhooks\//i.test(hook)
+      ? { content: `🤖 **Mis Dots 24/7** — ${msg}` }
+      : (/hooks\.slack\.com\//i.test(hook) ? { text: `*Mis Dots 24/7* — ${msg}` } : { event: 'cron_heartbeat', message: msg, scheduledTime: event?.scheduledTime || Date.now() });
+    try {
+      await fetch(hook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    } catch {}
   }
 };

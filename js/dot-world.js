@@ -172,6 +172,7 @@ class DotCharacter {
     this.color = data.color || '#f97316';
     this.name = data.name || 'Dot';
     this.role = data.role || '';
+    this.appearance = data.appearance || {};
     this.phase = data.phase || (this.busy ? 'Trabajando…' : 'Disponible');
     this.title = data.title || '';
     this.elapsed = data.elapsed || '';
@@ -306,9 +307,14 @@ class DotCharacter {
       this.legs.push(pivot);
     }
 
-    // Accesorio según rol
+    // Accesorio según personalización (o rol como respaldo)
     const role = (this.role || '').toLowerCase();
-    if (/ingenier|dev|builder|arquitect/.test(role)) {
+    const acc = this.appearance?.accessory || (
+      /ingenier|dev|builder|arquitect/.test(role)
+        ? 'hardhat'
+        : (/investig|scout|analista/.test(role) ? 'cap' : 'none')
+    );
+    if (acc === 'hardhat') {
       const hat = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), standard('#f5b301', { roughness: 0.4 }));
       hat.scale.set(1.02, 0.75, 1.02);
       hat.position.set(0, 0.96, 0);
@@ -317,13 +323,45 @@ class DotCharacter {
       brim.rotation.x = Math.PI / 2;
       brim.position.set(0, 0.97, 0);
       this.body.add(brim);
-    } else if (/investig|scout|analista/.test(role)) {
+    } else if (acc === 'cap') {
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.305, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2.6), standard('#1f6f5c'));
       cap.position.set(0, 0.95, 0);
       this.body.add(cap);
       const bill = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.035, 0.22), standard('#15584a'));
       bill.position.set(0, 0.98, 0.25);
       this.body.add(bill);
+    } else if (acc === 'glasses') {
+      const frameMat = standard('#0f172a', { roughness: 0.3, metalness: 0.4 });
+      for (const sx of [-1, 1]) {
+        const lens = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.018, 8, 20), frameMat);
+        lens.position.set(sx * 0.13, 0.82, 0.345);
+        this.body.add(lens);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.018), frameMat);
+      bridge.position.set(0, 0.82, 0.345);
+      this.body.add(bridge);
+    } else if (acc === 'headphones') {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.032, 8, 24, Math.PI), standard('#334155', { roughness: 0.4, metalness: 0.35 }));
+      band.position.set(0, 0.72, 0);
+      this.body.add(band);
+      const cupMat = standard('#6366f1', { roughness: 0.35, metalness: 0.2 });
+      for (const sx of [-1, 1]) {
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.07, 16), cupMat);
+        cup.rotation.z = Math.PI / 2;
+        cup.position.set(sx * 0.38, 0.74, 0);
+        this.body.add(cup);
+      }
+    } else if (acc === 'crown') {
+      const crownMat = standard('#facc15', { roughness: 0.25, metalness: 0.65 });
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.12, 6, 1, true), crownMat);
+      ring.position.set(0, 1.07, 0);
+      this.body.add(ring);
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.11, 4), crownMat);
+        spike.position.set(Math.cos(ang) * 0.17, 1.16, Math.sin(ang) * 0.17);
+        this.body.add(spike);
+      }
     }
 
     // Etiqueta de nombre
@@ -1016,6 +1054,12 @@ class DotWorldApp {
     }
     dots.forEach((data, i) => {
       let ch = this.characters.get(data.id);
+      const prevAcc = ch?.appearance?.accessory || '';
+      const nextAcc = data.appearance?.accessory || '';
+      if (ch && prevAcc !== nextAcc) {
+        ch.dispose();
+        ch = null;
+      }
       if (!ch) {
         ch = new DotCharacter(this, data, i);
         this.characters.set(data.id, ch);
@@ -1124,7 +1168,7 @@ function payloadData(payload) {
   return {
     dots: (payload?.dots || []).map(d => ({
       id: String(d.id), name: d.name || 'Dot', role: d.role || '',
-      color: d.color || '#f97316', busy: Boolean(d.busy),
+      color: d.color || '#f97316', appearance: d.appearance || {}, busy: Boolean(d.busy),
       phase: d.phase || (d.busy ? 'Trabajando…' : 'Disponible'),
       title: d.title || '', elapsed: d.elapsed || '', delegated: Boolean(d.delegated)
     })),

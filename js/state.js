@@ -2,7 +2,9 @@
  * state.js — Estado centralizado, configuración de proveedores, IndexedDB y utilidades puras.
  */
 
-export const $ = id => document.getElementById(id);
+import { buildDotAvatarDataUri, defaultAppearanceForDot, sanitizeHandle } from './dot-avatar.js';
+
+export const $ = id => (typeof document !== 'undefined' ? document.getElementById(id) : null);
 
 export const uid = () =>
   (typeof crypto !== 'undefined' && crypto.randomUUID
@@ -147,9 +149,12 @@ export const DEFAULT_DOTS = [
   {
     id: 'dot-core',
     name: 'Dot',
+    handle: 'dot',
     role: 'Orquestador General',
     color: '#f97316',
     avatar: './assets/dots/orange.png',
+    appearance: { shape: 'orb', eyes: 'classic', accessory: 'headphones' },
+    autonomy: 'balanced',
     model: '',
     temp: 0.7,
     system: 'Sos Dot, un agente autónomo ejecutivo claro, directo y resolutivo en español. Cuando te pidan apps o prototipos, generá código HTML completo y autocontenido en un bloque ```html.'
@@ -157,9 +162,12 @@ export const DEFAULT_DOTS = [
   {
     id: 'dot-builder',
     name: 'Builder',
+    handle: 'builder',
     role: 'Ingeniero Full-Stack',
     color: '#3b82f6',
     avatar: './assets/dots/blue.png',
+    appearance: { shape: 'squircle', eyes: 'focused', accessory: 'hardhat' },
+    autonomy: 'balanced',
     model: '',
     temp: 0.3,
     system: 'Sos Builder, especialista en desarrollo web, UI/UX y arquitectura de software. Siempre entregás código HTML/CSS/JS limpio, moderno y listo para ejecutar en un bloque ```html.'
@@ -167,9 +175,12 @@ export const DEFAULT_DOTS = [
   {
     id: 'dot-scout',
     name: 'Scout',
+    handle: 'scout',
     role: 'Investigador & Analista',
     color: '#10b981',
     avatar: './assets/dots/mint.png',
+    appearance: { shape: 'blob', eyes: 'sparkle', accessory: 'cap' },
+    autonomy: 'balanced',
     model: '',
     temp: 0.5,
     system: 'Sos Scout, analista e investigador. Sintetizás información compleja, comparás alternativas con tablas claras y verificás datos con precisión.'
@@ -236,19 +247,24 @@ export function createDefaultState() {
       autoFailover: true,
       corsBridge: true,
       corsProxyUrl: '',
+      proactiveWebhookUrl: '',
       vault: Object.fromEntries(
         Object.entries(PROVIDERS).map(([k, v]) => [k, { key: '', model: v.defaultFreeModel, base: v.base, freeModels: [...v.freeModels] }])
       )
     },
     dots: structuredClone(DEFAULT_DOTS),
     activeDotId: 'dot-core',
+    spaces: [],
+    activeSpaceId: 'space-main',
     threads: [
-      { id: 'th-welcome', dotId: 'dot-core', title: 'Workspace principal', updatedAt: Date.now(), messages: [] }
+      { id: 'th-welcome', dotId: 'dot-core', spaceId: 'space-main', title: 'Workspace principal', updatedAt: Date.now(), messages: [] }
     ],
     activeThreadId: 'th-welcome',
     memories: {},
     knowledgeDocs: {},
-    schedules: []
+    schedules: [],
+    missions: [],
+    approvals: []
   };
 }
 
@@ -267,6 +283,9 @@ export function getLocalDirHandle() { return localDirHandle; }
 export function setLocalDirHandle(handle) { localDirHandle = handle; }
 
 export function getDotAvatar(dot) {
+  if (dot?.avatar === 'custom' || dot?.useCustomAvatar) {
+    return buildDotAvatarDataUri(dot);
+  }
   if (dot?.avatar) return dot.avatar;
   if (dot?.id === 'dot-core') return './assets/dots/orange.png';
   if (dot?.id === 'dot-builder') return './assets/dots/blue.png';
@@ -509,6 +528,18 @@ export function migrateStateModels() {
         d.model = '';
         changed = true;
       }
+      if (!d.handle) {
+        d.handle = sanitizeHandle(d.name, `dot-${idx + 1}`);
+        changed = true;
+      }
+      if (!d.autonomy) {
+        d.autonomy = 'balanced';
+        changed = true;
+      }
+      if (!d.appearance) {
+        d.appearance = defaultAppearanceForDot(d);
+        changed = true;
+      }
       if (!d.avatar) {
         d.avatar = d.id === 'dot-core'
           ? './assets/dots/orange.png'
@@ -522,6 +553,49 @@ export function migrateStateModels() {
     });
   }
   return changed;
+}
+
+export function exportStudioBackup({ includeKeys = false } = {}) {
+  const copy = structuredClone(state);
+  if (!includeKeys && copy.cfg) {
+    copy.cfg.key = '';
+    if (copy.cfg.vault) {
+      for (const entry of Object.values(copy.cfg.vault)) {
+        if (entry && typeof entry === 'object') entry.key = '';
+      }
+    }
+  }
+  return {
+    format: 'mis-dots-studio-backup',
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    includeKeys: Boolean(includeKeys),
+    state: copy
+  };
+}
+
+export async function importStudioBackup(rawPayload) {
+  const payload = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : rawPayload;
+  const incoming = payload?.state || payload;
+  if (!incoming || !Array.isArray(incoming.dots) || !incoming.dots.length) {
+    throw new Error('Archivo de respaldo inválido (falta la lista de Dots).');
+  }
+  const keepVault = structuredClone(state.cfg.vault || {});
+  const keepKey = state.cfg.key || '';
+  Object.assign(state, incoming);
+  if (!payload?.includeKeys) {
+    state.cfg = state.cfg || {};
+    state.cfg.key = keepKey;
+    state.cfg.vault = Object.assign({}, state.cfg.vault || {}, keepVault);
+  }
+  migrateStateModels();
+  await persistState();
+  return {
+    dots: state.dots.length,
+    spaces: (state.spaces || []).length,
+    missions: (state.missions || []).length,
+    threads: (state.threads || []).length
+  };
 }
 
 export function assessTaskEffort(dot, messages, step = 0) {

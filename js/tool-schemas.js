@@ -42,6 +42,70 @@ const BASE_TOOLS = Object.freeze([
     }
   },
   {
+    name: 'run_js',
+    description: 'Ejecuta código JavaScript en el sandbox aislado de la Computadora del Dot (sin acceso a red/DOM) para análisis de datos, cálculos complejos, CSV/JSON y autoverificación.',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'Código JavaScript a ejecutar (usá return para devolver el resultado final y console.log para trazas).' }
+      },
+      required: ['code']
+    }
+  },
+  {
+    name: 'browse_url',
+    description: 'Abre una URL pública en el Navegador de la Computadora del Dot y extrae su contenido limpio en Markdown para leerlo.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'URL pública https://... a navegar y leer.' }
+      },
+      required: ['url']
+    }
+  },
+  {
+    name: 'space_list_pages',
+    description: 'Lista todas las páginas compartidas del Space colaborativo activo.',
+    parameters: { type: 'object', properties: {} }
+  },
+  {
+    name: 'space_read_page',
+    description: 'Lee el contenido completo de una página compartida del Space activo por título o ID.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Título o ID de la página del Space.' }
+      },
+      required: ['title']
+    }
+  },
+  {
+    name: 'space_write_page',
+    description: 'Crea o actualiza una página Markdown compartida en el Space colaborativo activo para que el usuario y otros Dots puedan verla.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Título de la página.' },
+        content: { type: 'string', description: 'Contenido completo en Markdown.' }
+      },
+      required: ['title', 'content']
+    }
+  },
+  {
+    name: 'mission_update_status',
+    description: 'Actualiza el progreso, hito completado o estado de una Misión Autónoma en curso.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mission_id: { type: 'string', description: 'ID de la misión.' },
+        status: { type: 'string', enum: ['active', 'paused', 'waiting_approval', 'completed'], description: 'Nuevo estado.' },
+        summary: { type: 'string', description: 'Resumen breve del avance actual.' },
+        completed_milestone: { type: 'string', description: 'Texto del hito completado (opcional).' }
+      },
+      required: ['mission_id']
+    }
+  },
+  {
     name: 'ask_dot',
     description: 'Delega una subtarea especializada a otro Dot del equipo (ej. Builder o Scout).',
     parameters: {

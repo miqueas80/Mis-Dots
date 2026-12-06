@@ -18,6 +18,11 @@ import { executeConnector, readCCRTool, sanitizeSecretOutput, interpolateEndpoin
 import { toTOON, compressReversible, retrieveCCR, crawlGraph, assembleTurn } from '../js/spider-context-engine.js';
 import { TokenBudgetTracker, formatCompactTokens } from '../js/token-budget-tracker.js';
 import { safeEvalMath } from '../js/safe-calc.js';
+import { sanitizeHandle, buildDotAvatarSvg, buildDotAvatarDataUri } from '../js/dot-avatar.js';
+import { state, exportStudioBackup, importStudioBackup } from '../js/state.js';
+import { ensureDefaultSpaces, createSpace, upsertSpacePage, readSpacePage, buildActiveSpacePromptBlock } from '../js/spaces.js';
+import { requiresApproval, requestApproval, resolveApproval, getPendingApprovals, clearResolvedApprovals } from '../js/approvals.js';
+import { createMission, updateMissionProgress, buildMissionPrompt, buildProactivePayload, deleteMission } from '../js/missions.js';
 import { injectBridgeScript } from '../js/computer.js';
 import { extractFsWriteCommands, collectUnifiedToolCalls, executeAgentTools } from '../js/agent-tools.js';
 import { getActiveToolDefinitions, toOpenAITools, toGeminiFunctionDeclarations, toAnthropicTools } from '../js/tool-schemas.js';
@@ -755,6 +760,129 @@ import {
   assert.equal(indexHtml.includes('cdn.tailwindcss.com'), false, 'index.html ya no debe depender de cdn.tailwindcss.com');
   assert.ok(fs.existsSync(path.join(repoRoot, '.github/workflows/ci.yml')), 'Debe existir el workflow CI de GitHub Actions');
   console.log('✅ Test 17 OK: crawlGraph en vivo sin duplicar turnos, Tailwind offline local y CI workflow verificados');
+}
+
+// 18. Identidad Dot (dot-avatar.js) + Backup portable (exportStudioBackup / importStudioBackup sin filtrar API keys)
+{
+  assert.equal(sanitizeHandle('@Mi Súper Dot!!'), 'mi-super-dot');
+  assert.equal(sanitizeHandle('   ', 'fallback'), 'fallback');
+
+  const sampleDot = { id: 'dot-custom', name: 'Nova', color: '#8b5cf6', appearance: { shape: 'star', eyes: 'sparkle', accessory: 'crown' } };
+  const svg = buildDotAvatarSvg(sampleDot);
+  assert.ok(svg.startsWith('<svg') && svg.includes('#8b5cf6') && svg.includes('#facc15'), 'Debe generar SVG con forma y corona');
+  const uri = buildDotAvatarDataUri(sampleDot);
+  assert.ok(uri.startsWith('data:image/svg+xml;charset=utf-8,'));
+
+  // Exportación sin claves oculta API keys; importación restaura Dots/Spaces/Missions preservando keys locales
+  state.cfg.key = 'sk-local-secret-keep';
+  state.cfg.vault.gemini = { ...(state.cfg.vault.gemini || {}), key: 'AIza-local-secret-keep' };
+  const exported = exportStudioBackup({ includeKeys: false });
+  assert.equal(exported.format, 'mis-dots-studio-backup');
+  assert.equal(exported.state.cfg.key, '');
+  assert.equal(exported.state.cfg.vault.gemini.key, '');
+
+  const importedSummary = await importStudioBackup(exported);
+  assert.ok(importedSummary.dots >= 3);
+  assert.equal(state.cfg.key, 'sk-local-secret-keep', 'Al importar sin claves debe preservar la clave local existente');
+  assert.equal(state.cfg.vault.gemini.key, 'AIza-local-secret-keep');
+  console.log('✅ Test 18 OK: dot-avatar.js (SVG/handle) y Backup portable sin fuga de API keys verificados');
+}
+
+// 19. Spaces colaborativos + herramientas nativas space_write_page / space_read_page en executeAgentTools
+{
+  ensureDefaultSpaces();
+  const sp = await createSpace({ name: 'Lanzamiento Q4', icon: '🎯', description: 'Spec compartido del equipo' });
+  assert.equal(state.activeSpaceId, sp.id);
+
+  const written = await upsertSpacePage({ title: 'Arquitectura', content: '# Arquitectura\nAPI v2 lista.', updatedBy: 'Usuario' });
+  assert.equal(written.created, true);
+  const found = readSpacePage('arquitectura');
+  assert.ok(found && found.content.includes('API v2 lista.'));
+
+  const promptBlock = buildActiveSpacePromptBlock();
+  assert.ok(promptBlock.includes('Lanzamiento Q4') && promptBlock.includes('Arquitectura'));
+
+  // Ejecución nativa de herramientas de Space vía executeAgentTools (autonomy: balanced permite space_write_page)
+  const dotObj = { id: 'dot-core', name: 'Dot', handle: 'dot', autonomy: 'balanced' };
+  const replyWrite = {
+    content: '',
+    tools: [],
+    toolCalls: [
+      { id: 't1', name: 'space_write_page', args: { title: 'Checklist Release', content: '- Build OK\n- Tests OK' } },
+      { id: 't2', name: 'space_read_page', args: { title: 'Checklist Release' } }
+    ]
+  };
+  const obs = await executeAgentTools(dotObj, replyWrite, {});
+  assert.equal(obs.length, 2);
+  assert.ok(obs[0].includes('Checklist Release'));
+  assert.ok(obs[1].includes('Tests OK'));
+  assert.equal(readSpacePage('Checklist Release')?.updatedBy, '@Dot');
+  console.log('✅ Test 19 OK: Spaces colaborativos y herramientas nativas space_write_page/space_read_page verificados');
+}
+
+// 20. Aprobaciones Human-in-the-Loop + Misiones persistentes + Webhooks proactivos + Worker Cron 24/7
+{
+  assert.equal(requiresApproval({ autonomy: 'supervised' }, 'space_write_page'), true);
+  assert.equal(requiresApproval({ autonomy: 'balanced' }, 'space_write_page'), false);
+  assert.equal(requiresApproval({ autonomy: 'balanced' }, 'fs_write'), true);
+  assert.equal(requiresApproval({ autonomy: 'autonomous' }, 'fs_write'), false);
+  assert.equal(requiresApproval({ autonomy: 'autonomous' }, 'consequential_connector'), true);
+
+  let createdItem = null;
+  const approvalPromise = requestApproval({
+    dot: { id: 'dot-builder', name: 'Builder' },
+    actionType: 'fs_write',
+    title: 'Escribir index.html',
+    summary: 'Actualizar página principal',
+    onCreated: item => { createdItem = item; }
+  });
+  assert.ok(createdItem && getPendingApprovals().some(a => a.id === createdItem.id));
+  const resolved = await resolveApproval(createdItem.id, true, 'Dale para adelante');
+  assert.equal(resolved, true);
+  const decision = await approvalPromise;
+  assert.equal(decision.approved, true);
+  assert.equal(decision.note, 'Dale para adelante');
+  await clearResolvedApprovals();
+
+  const mission = await createMission({
+    dotId: 'dot-scout',
+    title: 'Vigilar precios',
+    goal: 'Revisar precios cada hora y avisar si baja 5%',
+    intervalMin: 60,
+    milestones: ['Capturar baseline', 'Comparar variación']
+  });
+  const mPrompt = buildMissionPrompt(mission);
+  assert.ok(mPrompt.includes('Vigilar precios') && mPrompt.includes('Capturar baseline') && mPrompt.includes(mission.id));
+  await updateMissionProgress(mission.id, { completedMilestone: 'baseline', summary: 'Baseline capturada' });
+  assert.equal(mission.milestones[0].done, true);
+  await deleteMission(mission.id);
+
+  // Payloads proactivos adaptados a Discord / Slack / Telegram / Webhook genérico
+  const discordP = buildProactivePayload('https://discord.com/api/webhooks/1/abc', { title: 'Alerta', message: 'Listo', dotName: 'Scout' });
+  const slackP = buildProactivePayload('https://hooks.slack.com/services/T/B/X', { title: 'Alerta', message: 'Listo', dotName: 'Scout' });
+  const tgP = buildProactivePayload('https://api.telegram.org/bot123:abc/sendMessage', { title: 'Alerta', message: 'Listo', dotName: 'Scout' });
+  assert.ok(typeof discordP.content === 'string' && discordP.content.includes('@Scout'));
+  assert.ok(typeof slackP.text === 'string' && slackP.text.includes('*@Scout*'));
+  assert.ok(typeof tgP.text === 'string' && tgP.text.includes('@Scout'));
+
+  // Cloudflare Worker Cron 24/7 (scheduled) sin env no falla; con webhook invoca POST HTTPS
+  await workerHandler.scheduled({ scheduledTime: Date.now() }, {});
+  const origFetch = globalThis.fetch;
+  let cronHit = null;
+  globalThis.fetch = async (url, init) => {
+    cronHit = { url, method: init.method, body: JSON.parse(init.body) };
+    return new Response('ok', { status: 200 });
+  };
+  try {
+    await workerHandler.scheduled({ scheduledTime: 123456 }, {
+      CRON_WEBHOOK_URL: 'https://hooks.slack.com/services/T/B/X',
+      CRON_MESSAGE: 'Ping 24/7'
+    });
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+  assert.ok(cronHit && cronHit.method === 'POST' && cronHit.body.text.includes('Ping 24/7'));
+  console.log('✅ Test 20 OK: Aprobaciones HITL, Misiones persistentes, Webhooks proactivos y Worker Cron 24/7 verificados');
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda y regresiones de Mis Dots pasaron.');
