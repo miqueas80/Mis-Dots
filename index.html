@@ -1118,6 +1118,10 @@
   let computerTab = 'preview';
   let consoleLogs = [];
   const consoleArtifactIds = new Set();
+  const autoRepairAttempts = new Map();
+  const autoRepairThreadAttempts = new Map();
+  let previewArtifactId = null;
+  let previewRuntimeErrorSeen = false;
   let localDirHandle = null;
   let virtualFolderFiles = new Map();
   let providerCooldowns = new Map();
@@ -1639,6 +1643,8 @@
   function renderComputerView() {
     const art = artifacts[activeArtifactIndex];
     if (!art) return;
+    previewArtifactId = art.id;
+    previewRuntimeErrorSeen = false;
     $('computerEmpty').classList.add('hidden');
     $('computerViewport').classList.remove('hidden');
     $('codeContent').textContent = art.code;
@@ -1657,6 +1663,45 @@
       $('previewFrame').srcdoc = `${bridgeScript}<pre style="font-family:monospace;padding:16px;white-space:pre-wrap">${esc(art.code)}</pre>`;
     }
     renderComputerStatus();
+  }
+
+  function validateArtifact(artifact) {
+    const issues = [];
+    if (!artifact?.code) return issues;
+    if (artifact.lang === 'html' || artifact.lang === 'svg' || /<html|<body|<svg|<div/i.test(artifact.code)) {
+      try {
+        const parsed = new DOMParser().parseFromString(artifact.code, 'text/html');
+        if (parsed.querySelector('parsererror')) issues.push('El HTML no pudo ser interpretado por el navegador.');
+      } catch (err) { issues.push(`No se pudo analizar el HTML: ${err.message}`); }
+    }
+    for (const script of artifact.code.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (!script[1].trim()) continue;
+      try { new Function(script[1]); } catch (err) { issues.push(`JavaScript inválido: ${err.message}`); }
+    }
+    if (/^css$/i.test(artifact.lang) && artifact.code.includes('{') && !artifact.code.includes('}')) {
+      issues.push('CSS incompleto: falta cerrar una regla.');
+    }
+    return issues;
+  }
+
+  function requestAutoRepair(threadId, dotId, artifact, reason) {
+    const key = `${threadId}:${artifact.id}`;
+    if ((autoRepairThreadAttempts.get(threadId) || 0) >= 1 || (autoRepairAttempts.get(key) || 0) >= 1) return;
+    autoRepairAttempts.set(key, 1);
+    autoRepairThreadAttempts.set(threadId, 1);
+    appendConsoleEntry('warn', `Autorreparación detectó un problema en ${artifact.title}. Se intentará una reparación automática.`, reason);
+    setTimeout(() => {
+      sendMessage(`[Autorreparación] La autoverificación detectó este problema en el último artefacto generado: ${reason}\nRevisá el código que acabás de generar, corregilo y devolvé el artefacto completo en un bloque de código. No expliques solamente el error: entregá el código corregido listo para ejecutar.`, { targetDotId: dotId, ignoreAttachments: true, autoRepair: true });
+    }, 120);
+  }
+
+  function verifyLatestArtifactAndRepair(threadId, dotId) {
+    if (state.activeThreadId !== threadId) return;
+    syncArtifactsFromThread();
+    const artifact = artifacts[artifacts.length - 1];
+    if (!artifact) return;
+    const issues = validateArtifact(artifact);
+    if (issues.length) requestAutoRepair(threadId, dotId, artifact, issues.join(' '));
   }
 
   function renderChat() {
@@ -2551,6 +2596,8 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       }
     }
 
+    if (!runOpts.autoRepair) autoRepairThreadAttempts.delete(th.id);
+
     if (isThreadBusy(th.id)) {
       toast(`${dot.name} ya está trabajando en esta conversación. Podés cambiar a otro Dot en el panel izquierdo para darle otra tarea en paralelo.`);
       return;
@@ -2636,6 +2683,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
           toggleComputerPanel(true);
         }
         appendConsoleEntry(reply.error ? 'error' : 'success', reply.error ? `@${dot.name} terminó con error.` : `@${dot.name} terminó la ejecución${artifacts.length ? ` · ${artifacts.length} artefacto(s) disponible(s)` : ' · sin artefactos de código'}.`);
+        if (!reply.error) setTimeout(() => verifyLatestArtifactAndRepair(th.id, dot.id), 260);
       }
     }
   }
@@ -3528,6 +3576,12 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       if (e.data?.type === 'dot-console') {
         appendConsoleEntry(e.data.level, `[Vista previa] ${e.data.msg}`);
         if (e.data.level === 'error') $('btnAutoFix').classList.remove('hidden');
+        if (e.data.level === 'error' && !previewRuntimeErrorSeen && e.source === $('previewFrame')?.contentWindow && previewArtifactId && state.activeThreadId) {
+          previewRuntimeErrorSeen = true;
+          const artifact = artifacts.find(item => item.id === previewArtifactId);
+          const thread = getActiveThread();
+          if (artifact && thread) requestAutoRepair(thread.id, thread.dotId, artifact, `Error de ejecución: ${e.data.msg}`);
+        }
       }
     });
 
