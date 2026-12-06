@@ -286,7 +286,6 @@
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 flex-none relative">
-        <div id="spiderBudgetMount"></div>
         <button id="btnVoiceCall" onclick="openVoiceCallModal()" title="Iniciar llamada de voz en tiempo real con el Dot activo" class="px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-semibold flex items-center gap-1.5 transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
           <span class="hidden sm:inline">Llamar</span>
@@ -330,6 +329,13 @@
               <span class="flex items-center gap-2 font-medium"><span>⏱️</span> Rutinas Autónomas</span>
               <span id="scheduleBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-500">0</span>
             </button>
+
+            <div class="my-1 border-t border-slate-200/70 dark:border-slate-800"></div>
+
+            <div class="px-1.5 pt-1 pb-1">
+              <div class="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Límite de inicio</div>
+              <div id="spiderBudgetMount"></div>
+            </div>
 
             <div class="my-1 border-t border-slate-200/70 dark:border-slate-800"></div>
 
