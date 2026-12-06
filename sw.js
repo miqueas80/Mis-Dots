@@ -1,5 +1,5 @@
 // Service Worker para Mis Dots Studio (GitHub Pages / PWA Offline)
-const CACHE_NAME = 'mis-dots-studio-v36';
+const CACHE_NAME = 'mis-dots-studio-v37';
 const APP_SHELL = [
   './',
   './index.html',
@@ -33,9 +33,10 @@ self.addEventListener('install', event => {
     caches.open(CACHE_NAME)
       .then(cache => cache.addAll(APP_SHELL))
       .then(() => {
-        // La primera instalación toma control enseguida; las actualizaciones
-        // quedan esperando hasta que el usuario pulse "Actualizar".
-        if (!self.registration.active) return self.skipWaiting();
+        // Activar también las actualizaciones inmediatamente. Antes las nuevas
+        // versiones quedaban esperando indefinidamente en móviles sin botón
+        // visible para solicitar SKIP_WAITING.
+        return self.skipWaiting();
       })
   );
 });
