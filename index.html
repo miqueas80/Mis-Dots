@@ -1726,7 +1726,9 @@
     const toolsHtml = (m.tools || []).length
       ? `<div class="flex flex-wrap gap-1.5 mb-2">${m.tools.map(t => `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">⚙ ${esc(t)}</span>`).join('')}</div>`
       : '';
-    body.innerHTML = toolsHtml + renderMarkdown(m.content || '') + (streaming ? '<span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-ping ml-1"></span>' : '');
+    // Las etiquetas son un protocolo interno; nunca deben quedar expuestas al usuario.
+    const visibleContent = String(m.content || '').replace(/\[\[(?:ASK_DOT|TASK_PLAN|SAVE_MEMORY|CALC|NOTIFY|CLIPBOARD|FETCH_URL|FS_LIST|FS_READ|FS_WRITE):?[\s\S]*?\]\]/gi, '').trim();
+    body.innerHTML = toolsHtml + renderMarkdown(visibleContent) + (streaming ? '<span class="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-ping ml-1"></span>' : '');
   }
 
   // ---------- SYSTEM PROMPT & HERRAMIENTAS AGÉNTICAS ----------
@@ -1886,7 +1888,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 
         const badge = `Consultando a @${targetDot.name}`;
         if (!reply.tools.includes(badge)) reply.tools.push(badge);
-        if (thread) updateMessageInDom(thread.id, reply, true);
+        if (thread) {
+          updateMessageInDom(thread.id, reply, true);
+          appendConsoleEntry('info', `Delegando tarea de @${dot.name} a @${targetDot.name}.`);
+        }
 
         const subReply = {
           id: uid(),
@@ -1902,6 +1907,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
           thread.messages.push(subReply);
           thread.updatedAt = Date.now();
           updateMessageInDom(thread.id, subReply, true);
+          if (state.activeThreadId === thread.id && !$(`[data-msg-id="${CSS.escape(subReply.id)}"]`)) renderChat();
           ctx.insertedSubMessages = true;
         }
 
