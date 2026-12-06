@@ -228,7 +228,7 @@
   .tools-dropdown {
     left: auto;
     right: 0;
-    width: min(100vw - 24px, 320px);
+    width: min(100vw - 24px, 320px) !important;
     max-height: calc(100dvh - 76px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -242,6 +242,10 @@
   .spider-pill {
     min-width: 0;
     padding: 4px 8px;
+  }
+
+  .spider-mount {
+    display: block;
   }
 
   .spider-popover {

@@ -414,10 +414,10 @@
           </button>
         </div>
 
-        <button onclick="copyArtifactCode()" title="Copiar código" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+        <button id="btnCopyArtifact" onclick="copyArtifactCode()" title="Copiar código" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         </button>
-        <button onclick="downloadArtifact()" title="Descargar archivo" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
+        <button id="btnDownloadArtifact" onclick="downloadArtifact()" title="Descargar archivo" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
         </button>
         <button onclick="toggleComputerPanel(false)" title="Cerrar panel" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800">
@@ -1434,6 +1434,9 @@
 
     const sel = $('artifactSelector');
     sel.innerHTML = artifacts.map((a, idx) => `<option value="${idx}">${esc(a.title)}</option>`).join('');
+    sel.classList.toggle('hidden', artifacts.length === 0);
+    $('btnCopyArtifact').classList.toggle('hidden', artifacts.length === 0);
+    $('btnDownloadArtifact').classList.toggle('hidden', artifacts.length === 0);
     if (artifacts.length > 0) {
       if (activeArtifactIndex < 0 || activeArtifactIndex >= artifacts.length) {
         activeArtifactIndex = artifacts.length - 1;
