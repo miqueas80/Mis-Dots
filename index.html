@@ -674,6 +674,10 @@
       <button type="button" onclick="document.getElementById('activityModal').close()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Cerrar">✕</button>
     </div>
     <div id="activityList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5"></div>
+    <div class="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800">
+      <div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Historial reciente</h3><button type="button" onclick="clearRunHistory()" class="text-[10px] font-semibold text-rose-500 hover:underline">Limpiar historial</button></div>
+      <div id="activityHistory" class="space-y-1.5 max-h-[30vh] overflow-y-auto pr-0.5"></div>
+    </div>
   </div>
 </dialog>
 
@@ -984,6 +988,7 @@
     memories: {},
     knowledgeDocs: {},
     schedules: [],
+    runHistory: [],
     connectors: {
       googleClientId: '',
       googleToken: '',
@@ -1030,6 +1035,8 @@
     if (!run) return;
     run.phase = phase;
     run.updatedAt = Date.now();
+    if (!run.phases) run.phases = [];
+    if (run.phases[run.phases.length - 1] !== phase) run.phases.push(phase);
     renderActivityPanel();
     if ($('dotWorldModal')?.open) renderDotWorld();
   }
@@ -1037,6 +1044,41 @@
   function formatElapsed(startedAt) {
     const seconds = Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
     return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  }
+
+  function countThreadArtifacts(thread) {
+    return (thread?.messages || []).reduce((count, message) => count + ((message.content || '').match(/```(?:html|svg|xml|js|javascript|css|json|md|markdown)?\n[\s\S]*?```/gi) || []).length, 0);
+  }
+
+  function recordRunHistory(run, dot, thread, reply) {
+    if (!run || !dot || !thread) return;
+    const endedAt = Date.now();
+    const status = reply?.error ? 'error' : run.cancelled ? 'cancelled' : 'completed';
+    const item = {
+      id: uid(), dotId: dot.id, dotName: dot.name, threadId: thread.id,
+      title: thread.title || 'Conversación', startedAt: run.startedAt || endedAt,
+      endedAt, duration: Math.max(0, endedAt - (run.startedAt || endedAt)), status,
+      phases: [...(run.phases || ['Preparando'])], artifacts: countThreadArtifacts(thread),
+      error: reply?.error ? String(reply.content || '').slice(-500) : ''
+    };
+    state.runHistory = [item, ...(state.runHistory || [])].slice(0, 30);
+  }
+
+  function renderRunHistory() {
+    const list = $('activityHistory');
+    if (!list) return;
+    const history = state.runHistory || [];
+    if (!history.length) {
+      list.innerHTML = '<div class="text-center text-[11px] text-slate-400 py-3">Todavía no hay ejecuciones terminadas.</div>';
+      return;
+    }
+    list.innerHTML = history.map(item => {
+      const statusLabel = item.status === 'completed' ? 'Completado' : item.status === 'cancelled' ? 'Detenido' : 'Error';
+      const statusClass = item.status === 'completed' ? 'text-emerald-500' : item.status === 'cancelled' ? 'text-amber-500' : 'text-rose-500';
+      const duration = Math.max(0, Math.floor((item.duration || 0) / 1000));
+      const when = new Date(item.endedAt || item.startedAt).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      return `<div class="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-2.5"><span class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px]">${item.status === 'completed' ? '✓' : item.status === 'cancelled' ? 'Ⅱ' : '!'}</span><div class="min-w-0 flex-1"><div class="flex items-center gap-1.5"><strong class="truncate text-[11px]">${esc(item.dotName || 'Dot')}</strong><span class="text-[10px] ${statusClass}">${statusLabel}</span></div><div class="truncate text-[10px] text-slate-500">${esc(item.title || 'Conversación')} · ${duration < 60 ? `${duration}s` : `${Math.floor(duration / 60)}m ${duration % 60}s`} · ${item.artifacts || 0} artefactos</div><div class="text-[9px] text-slate-400">${when} · ${esc((item.phases || []).join(' → '))}</div></div><button type="button" onclick="openHistoryRun('${item.id}')" class="flex-none rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:border-indigo-400">Abrir</button></div>`;
+    }).join('');
   }
 
   function renderActivityPanel() {
@@ -1060,6 +1102,7 @@
         <div class="flex items-center gap-1.5 flex-none"><button type="button" onclick="selectDot('${dot.id}'); document.getElementById('activityModal').close()" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400">Ver</button>${run ? `<button type="button" onclick="cancelDotActivity('${dot.id}')" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10">Parar</button>` : ''}</div>
       </div>`;
     }).join('') || '<div class="text-center text-xs text-slate-400 py-8">Todavía no hay Dots configurados.</div>';
+    renderRunHistory();
   }
 
   function setSubDotBusy(dotId, delta) {
@@ -2524,7 +2567,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     th.updatedAt = Date.now();
 
     const controller = new AbortController();
-    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id, phase: 'Preparando', startedAt: Date.now() });
+    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id, phase: 'Preparando', phases: ['Preparando'], startedAt: Date.now() });
     renderSidebar();
     renderHeader();
     if ($('dotWorldModal')?.open) renderDotWorld();
@@ -2566,12 +2609,17 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         }
       }
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err.name === 'AbortError') {
+        const abortedRun = activeRuns.get(th.id);
+        if (abortedRun) abortedRun.cancelled = true;
+      } else {
         reply.error = true;
         reply.content = (reply.content ? reply.content + '\n\n' : '') + `⚠️ ${err.message}`;
       }
     } finally {
       reply._streaming = false;
+      const finishedRun = activeRuns.get(th.id);
+      recordRunHistory(finishedRun, dot, th, reply);
       activeRuns.delete(th.id);
       renderActivityPanel();
       if ($('dotWorldModal')?.open) renderDotWorld();
@@ -2634,6 +2682,25 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   window.openActivityModal = () => {
     renderActivityPanel();
     $('activityModal').showModal();
+  };
+  window.openHistoryRun = id => {
+    const item = (state.runHistory || []).find(entry => entry.id === id);
+    const thread = item && state.threads.find(entry => entry.id === item.threadId);
+    if (!item || !thread) { toast('La conversación de esta ejecución ya no existe'); return; }
+    state.activeDotId = item.dotId;
+    state.activeThreadId = item.threadId;
+    unreadThreads.delete(item.threadId);
+    $('activityModal')?.close();
+    renderSidebar(); renderHeader(); renderChat(); persistState();
+    if (item.artifacts > 0) { syncArtifactsFromThread(); toggleComputerPanel(true); }
+  };
+  window.clearRunHistory = async () => {
+    if (!(state.runHistory || []).length) return;
+    if (!confirm('¿Limpiar el historial de ejecuciones? Las conversaciones y artefactos no se borran.')) return;
+    state.runHistory = [];
+    await persistState();
+    renderActivityPanel();
+    toast('Historial limpiado');
   };
   window.cancelDotActivity = dotId => {
     let cancelled = false;
@@ -3373,6 +3440,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       const saved = await db.get('studio_state');
       if (saved) {
         state = Object.assign(state, saved);
+        if (!Array.isArray(state.runHistory)) state.runHistory = [];
         state.cfg = Object.assign({
           provider: 'gemini',
           base: PROVIDERS.gemini.base,
