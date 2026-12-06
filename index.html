@@ -500,12 +500,7 @@
         </div>
         <div class="dot-world-tip">Arrastrá para orbitar · rueda para acercar · clic en un Dot para hablarle</div>
       </div>
-      <aside class="dot-world-panel">
-        <div id="dotWorldContext" class="mb-3 rounded-2xl border border-indigo-400/25 bg-indigo-500/5 p-3"></div>
-        <h3>Tu equipo</h3>
-        <div id="dotWorldList" class="dot-world-list"></div>
-        <div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y trabajan según su fase. El rombo violeta marca al Dot activo.</div>
-      </aside>
+      <aside class="dot-world-panel"><h3>Tu equipo</h3><div id="dotWorldList" class="dot-world-list"></div><div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y teclean en sus escritorios cuando tienen una tarea. El rombo violeta marca al Dot activo.</div></aside>
     </div>
   </div>
 </dialog>
@@ -674,10 +669,6 @@
       <button type="button" onclick="document.getElementById('activityModal').close()" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Cerrar">✕</button>
     </div>
     <div id="activityList" class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5"></div>
-    <div class="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800">
-      <div class="flex items-center justify-between gap-2 mb-2"><h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Historial reciente</h3><button type="button" onclick="clearRunHistory()" class="text-[10px] font-semibold text-rose-500 hover:underline">Limpiar historial</button></div>
-      <div id="activityHistory" class="space-y-1.5 max-h-[30vh] overflow-y-auto pr-0.5"></div>
-    </div>
   </div>
 </dialog>
 
@@ -988,7 +979,6 @@
     memories: {},
     knowledgeDocs: {},
     schedules: [],
-    runHistory: [],
     connectors: {
       googleClientId: '',
       googleToken: '',
@@ -1035,8 +1025,6 @@
     if (!run) return;
     run.phase = phase;
     run.updatedAt = Date.now();
-    if (!run.phases) run.phases = [];
-    if (run.phases[run.phases.length - 1] !== phase) run.phases.push(phase);
     renderActivityPanel();
     if ($('dotWorldModal')?.open) renderDotWorld();
   }
@@ -1044,41 +1032,6 @@
   function formatElapsed(startedAt) {
     const seconds = Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
     return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  }
-
-  function countThreadArtifacts(thread) {
-    return (thread?.messages || []).reduce((count, message) => count + ((message.content || '').match(/```(?:html|svg|xml|js|javascript|css|json|md|markdown)?\n[\s\S]*?```/gi) || []).length, 0);
-  }
-
-  function recordRunHistory(run, dot, thread, reply) {
-    if (!run || !dot || !thread) return;
-    const endedAt = Date.now();
-    const status = reply?.error ? 'error' : run.cancelled ? 'cancelled' : 'completed';
-    const item = {
-      id: uid(), dotId: dot.id, dotName: dot.name, threadId: thread.id,
-      title: thread.title || 'Conversación', startedAt: run.startedAt || endedAt,
-      endedAt, duration: Math.max(0, endedAt - (run.startedAt || endedAt)), status,
-      phases: [...(run.phases || ['Preparando'])], artifacts: countThreadArtifacts(thread),
-      error: reply?.error ? String(reply.content || '').slice(-500) : ''
-    };
-    state.runHistory = [item, ...(state.runHistory || [])].slice(0, 30);
-  }
-
-  function renderRunHistory() {
-    const list = $('activityHistory');
-    if (!list) return;
-    const history = state.runHistory || [];
-    if (!history.length) {
-      list.innerHTML = '<div class="text-center text-[11px] text-slate-400 py-3">Todavía no hay ejecuciones terminadas.</div>';
-      return;
-    }
-    list.innerHTML = history.map(item => {
-      const statusLabel = item.status === 'completed' ? 'Completado' : item.status === 'cancelled' ? 'Detenido' : 'Error';
-      const statusClass = item.status === 'completed' ? 'text-emerald-500' : item.status === 'cancelled' ? 'text-amber-500' : 'text-rose-500';
-      const duration = Math.max(0, Math.floor((item.duration || 0) / 1000));
-      const when = new Date(item.endedAt || item.startedAt).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      return `<div class="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 p-2.5"><span class="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[10px]">${item.status === 'completed' ? '✓' : item.status === 'cancelled' ? 'Ⅱ' : '!'}</span><div class="min-w-0 flex-1"><div class="flex items-center gap-1.5"><strong class="truncate text-[11px]">${esc(item.dotName || 'Dot')}</strong><span class="text-[10px] ${statusClass}">${statusLabel}</span></div><div class="truncate text-[10px] text-slate-500">${esc(item.title || 'Conversación')} · ${duration < 60 ? `${duration}s` : `${Math.floor(duration / 60)}m ${duration % 60}s`} · ${item.artifacts || 0} artefactos</div><div class="text-[9px] text-slate-400">${when} · ${esc((item.phases || []).join(' → '))}</div></div><button type="button" onclick="openHistoryRun('${item.id}')" class="flex-none rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:border-indigo-400">Abrir</button></div>`;
-    }).join('');
   }
 
   function renderActivityPanel() {
@@ -1102,7 +1055,6 @@
         <div class="flex items-center gap-1.5 flex-none"><button type="button" onclick="selectDot('${dot.id}'); document.getElementById('activityModal').close()" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-slate-700 hover:border-indigo-400">Ver</button>${run ? `<button type="button" onclick="cancelDotActivity('${dot.id}')" class="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10">Parar</button>` : ''}</div>
       </div>`;
     }).join('') || '<div class="text-center text-xs text-slate-400 py-8">Todavía no hay Dots configurados.</div>';
-    renderRunHistory();
   }
 
   function setSubDotBusy(dotId, delta) {
@@ -1118,11 +1070,6 @@
   let computerTab = 'preview';
   let consoleLogs = [];
   const consoleArtifactIds = new Set();
-  const autoRepairAttempts = new Map();
-  const autoRepairThreadAttempts = new Map();
-  const autoRecoveryAttempts = new Map();
-  let previewArtifactId = null;
-  let previewRuntimeErrorSeen = false;
   let localDirHandle = null;
   let virtualFolderFiles = new Map();
   let providerCooldowns = new Map();
@@ -1644,8 +1591,6 @@
   function renderComputerView() {
     const art = artifacts[activeArtifactIndex];
     if (!art) return;
-    previewArtifactId = art.id;
-    previewRuntimeErrorSeen = false;
     $('computerEmpty').classList.add('hidden');
     $('computerViewport').classList.remove('hidden');
     $('codeContent').textContent = art.code;
@@ -1664,59 +1609,6 @@
       $('previewFrame').srcdoc = `${bridgeScript}<pre style="font-family:monospace;padding:16px;white-space:pre-wrap">${esc(art.code)}</pre>`;
     }
     renderComputerStatus();
-  }
-
-  function validateArtifact(artifact) {
-    const issues = [];
-    if (!artifact?.code) return issues;
-    if (artifact.lang === 'html' || artifact.lang === 'svg' || /<html|<body|<svg|<div/i.test(artifact.code)) {
-      try {
-        const parsed = new DOMParser().parseFromString(artifact.code, 'text/html');
-        if (parsed.querySelector('parsererror')) issues.push('El HTML no pudo ser interpretado por el navegador.');
-      } catch (err) { issues.push(`No se pudo analizar el HTML: ${err.message}`); }
-    }
-    for (const script of artifact.code.matchAll(/<script(?:[^>]*)>([\s\S]*?)<\/script>/gi)) {
-      if (!script[1].trim()) continue;
-      try { new Function(script[1]); } catch (err) { issues.push(`JavaScript inválido: ${err.message}`); }
-    }
-    if (/^css$/i.test(artifact.lang) && artifact.code.includes('{') && !artifact.code.includes('}')) {
-      issues.push('CSS incompleto: falta cerrar una regla.');
-    }
-    return issues;
-  }
-
-  function requestAutoRepair(threadId, dotId, artifact, reason) {
-    const key = `${threadId}:${artifact.id}`;
-    if ((autoRepairThreadAttempts.get(threadId) || 0) >= 1 || (autoRepairAttempts.get(key) || 0) >= 1) return;
-    autoRepairAttempts.set(key, 1);
-    autoRepairThreadAttempts.set(threadId, 1);
-    appendConsoleEntry('warn', `Autorreparación detectó un problema en ${artifact.title}. Se intentará una reparación automática.`, reason);
-    setTimeout(() => {
-      sendMessage(`[Autorreparación] La autoverificación detectó este problema en el último artefacto generado: ${reason}\nRevisá el código que acabás de generar, corregilo y devolvé el artefacto completo en un bloque de código. No expliques solamente el error: entregá el código corregido listo para ejecutar.`, { targetDotId: dotId, ignoreAttachments: true, autoRepair: true });
-    }, 120);
-  }
-
-  function isRecoverableRunError(message) {
-    return /(429|408|409|5\d\d|timeout|timed out|network|fetch failed|temporar|rate limit|cuota)/i.test(String(message || ''));
-  }
-
-  function scheduleAutoRecovery(threadId, dotId, reply) {
-    if (!reply?.error || !isRecoverableRunError(reply.content)) return;
-    if ((autoRecoveryAttempts.get(threadId) || 0) >= 1) return;
-    autoRecoveryAttempts.set(threadId, 1);
-    appendConsoleEntry('warn', 'El Dot detectó un fallo transitorio. Se programó un único reintento automático.', String(reply.content || '').slice(-500));
-    setTimeout(() => {
-      sendMessage('[Recuperación automática] La ejecución anterior falló por un problema transitorio. Retomá la tarea original usando el contexto de esta conversación y entregá el resultado completo.', { targetDotId: dotId, ignoreAttachments: true, autoRecovery: true });
-    }, 350);
-  }
-
-  function verifyLatestArtifactAndRepair(threadId, dotId) {
-    if (state.activeThreadId !== threadId) return;
-    syncArtifactsFromThread();
-    const artifact = artifacts[artifacts.length - 1];
-    if (!artifact) return;
-    const issues = validateArtifact(artifact);
-    if (issues.length) requestAutoRepair(threadId, dotId, artifact, issues.join(' '));
   }
 
   function renderChat() {
@@ -2611,11 +2503,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       }
     }
 
-    if (!runOpts.autoRepair && !runOpts.autoRecovery) {
-      autoRepairThreadAttempts.delete(th.id);
-      autoRecoveryAttempts.delete(th.id);
-    }
-
     if (isThreadBusy(th.id)) {
       toast(`${dot.name} ya está trabajando en esta conversación. Podés cambiar a otro Dot en el panel izquierdo para darle otra tarea en paralelo.`);
       return;
@@ -2632,7 +2519,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     th.updatedAt = Date.now();
 
     const controller = new AbortController();
-    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id, phase: 'Preparando', phases: ['Preparando'], startedAt: Date.now() });
+    activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id, phase: 'Preparando', startedAt: Date.now() });
     renderSidebar();
     renderHeader();
     if ($('dotWorldModal')?.open) renderDotWorld();
@@ -2674,17 +2561,12 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         }
       }
     } catch (err) {
-      if (err.name === 'AbortError') {
-        const abortedRun = activeRuns.get(th.id);
-        if (abortedRun) abortedRun.cancelled = true;
-      } else {
+      if (err.name !== 'AbortError') {
         reply.error = true;
         reply.content = (reply.content ? reply.content + '\n\n' : '') + `⚠️ ${err.message}`;
       }
     } finally {
       reply._streaming = false;
-      const finishedRun = activeRuns.get(th.id);
-      recordRunHistory(finishedRun, dot, th, reply);
       activeRuns.delete(th.id);
       renderActivityPanel();
       if ($('dotWorldModal')?.open) renderDotWorld();
@@ -2701,9 +2583,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
           toggleComputerPanel(true);
         }
         appendConsoleEntry(reply.error ? 'error' : 'success', reply.error ? `@${dot.name} terminó con error.` : `@${dot.name} terminó la ejecución${artifacts.length ? ` · ${artifacts.length} artefacto(s) disponible(s)` : ' · sin artefactos de código'}.`);
-        if (!reply.error) setTimeout(() => verifyLatestArtifactAndRepair(th.id, dot.id), 260);
       }
-      if (reply.error) scheduleAutoRecovery(th.id, dot.id, reply);
     }
   }
 
@@ -2749,25 +2629,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   window.openActivityModal = () => {
     renderActivityPanel();
     $('activityModal').showModal();
-  };
-  window.openHistoryRun = id => {
-    const item = (state.runHistory || []).find(entry => entry.id === id);
-    const thread = item && state.threads.find(entry => entry.id === item.threadId);
-    if (!item || !thread) { toast('La conversación de esta ejecución ya no existe'); return; }
-    state.activeDotId = item.dotId;
-    state.activeThreadId = item.threadId;
-    unreadThreads.delete(item.threadId);
-    $('activityModal')?.close();
-    renderSidebar(); renderHeader(); renderChat(); persistState();
-    if (item.artifacts > 0) { syncArtifactsFromThread(); toggleComputerPanel(true); }
-  };
-  window.clearRunHistory = async () => {
-    if (!(state.runHistory || []).length) return;
-    if (!confirm('¿Limpiar el historial de ejecuciones? Las conversaciones y artefactos no se borran.')) return;
-    state.runHistory = [];
-    await persistState();
-    renderActivityPanel();
-    toast('Historial limpiado');
   };
   window.cancelDotActivity = dotId => {
     let cancelled = false;
@@ -3435,23 +3296,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     };
   }
   function dotWorldStatus(dot) { return dotWorldRun(dot).phase; }
-  function dotWorldArtifactCount(dotId) {
-    const thread = state.threads.find(t => t.dotId === dotId);
-    if (!thread) return 0;
-    return thread.messages.reduce((count, message) => count + ((message.content || '').match(/```(?:html|svg|xml|js|javascript|css|json|md|markdown)?\n[\s\S]*?```/gi) || []).length, 0);
-  }
-  function renderDotWorldContext() {
-    const panel = $('dotWorldContext');
-    if (!panel) return;
-    const dot = state.dots.find(d => d.id === state.activeDotId) || state.dots[0];
-    if (!dot) {
-      panel.innerHTML = '<div class="text-xs text-slate-400">Seleccioná un Dot para ver su actividad.</div>';
-      return;
-    }
-    const info = dotWorldRun(dot);
-    const artifactsCount = dotWorldArtifactCount(dot.id);
-    panel.innerHTML = `<div class="flex items-center gap-2.5 mb-2"><img src="${esc(getDotAvatar(dot))}" alt="${esc(dot.name)}" class="w-9 h-9 object-contain rounded-xl" style="background:${dot.color}1a"><div class="min-w-0"><strong class="block text-sm truncate">${esc(dot.name)}</strong><span class="block text-[10px] text-slate-500 dark:text-slate-400 truncate">${esc(dot.role || 'Agente')}</span></div></div><div class="rounded-xl bg-white/70 dark:bg-slate-900/40 p-2.5 space-y-1 text-[11px]"><div class="flex justify-between gap-2"><span class="text-slate-500">Estado</span><strong class="text-indigo-500">${esc(info.phase)}${info.elapsed ? ` · ${esc(info.elapsed)}` : ''}</strong></div>${info.title ? `<div class="flex justify-between gap-2"><span class="text-slate-500">Tarea</span><span class="max-w-[150px] truncate text-right">${esc(info.title)}</span></div>` : ''}<div class="flex justify-between gap-2"><span class="text-slate-500">Artefactos</span><span>${artifactsCount}</span></div></div><div class="grid grid-cols-2 gap-1.5 mt-2"><button type="button" onclick="openDotConversationFromWorld('${dot.id}')" class="rounded-lg bg-indigo-600 px-2 py-1.5 text-[10px] font-semibold text-white hover:bg-indigo-500">Ver conversación</button><button type="button" onclick="openDotComputerFromWorld('${dot.id}')" class="rounded-lg border border-indigo-400/40 px-2 py-1.5 text-[10px] font-semibold text-indigo-500 hover:bg-indigo-500/10">Computadora</button></div><button type="button" onclick="openDotActivityFromWorld()" class="w-full mt-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-[10px] font-semibold text-slate-500 hover:border-indigo-400">Abrir Centro de actividad</button>`;
-  }
   function dotWorldPayload() {
     return {
       dots: (state.dots || []).map(d => ({
@@ -3462,11 +3306,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     };
   }
   function renderDotWorld() {
-    renderDotWorldContext();
     const list = $('dotWorldList');
     if (!list) return;
     const dots = state.dots || [];
-    list.innerHTML = dots.length ? dots.map(dot => { const info = dotWorldRun(dot); return `<button type="button" class="dot-world-card ${dot.id === state.activeDotId ? 'is-active' : ''}" style="--card-color:${dot.color}" onclick="selectDotFromWorld('${dot.id}')"><img src="${esc(getDotAvatar(dot))}" alt=""><span><strong>${esc(dot.name)}</strong><span>${esc(dot.role || 'Agente')} · ${esc(info.phase)}${info.elapsed ? ` · ${esc(info.elapsed)}` : ''}</span>${info.title ? `<small>${esc(info.title)}</small>` : ''}</span></button>`; }).join('') : '<div class="dot-world-empty">Todavía no hay Dots para mostrar.</div>';
+    list.innerHTML = dots.length ? dots.map(dot => `<button type="button" class="dot-world-card ${dot.id === state.activeDotId ? 'is-active' : ''}" style="--card-color:${dot.color}" onclick="selectDotFromWorld('${dot.id}')"><img src="${esc(getDotAvatar(dot))}" alt=""><span><strong>${esc(dot.name)}</strong><span>${esc(dot.role || 'Agente')} · ${dotWorldStatus(dot)}</span></span></button>`).join('') : '<div class="dot-world-empty">Todavía no hay Dots para mostrar.</div>';
     const busy = dots.filter(d => dotWorldRun(d).busy).length;
     if ($('dotWorldChipReady')) $('dotWorldChipReady').textContent = `${dots.length - busy} disponible${dots.length - busy === 1 ? '' : 's'}`;
     if ($('dotWorldChipBusy')) $('dotWorldChipBusy').textContent = `${busy} trabajando`;
@@ -3495,10 +3338,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   window.rotateDotWorld = direction => window.DotWorld?.rotate(direction);
   window.resetDotWorldCamera = () => window.DotWorld?.setCameraPreset?.(0.62, 0.96, 18);
   window.focusActiveDotWorld = () => window.DotWorld?.focus(state.activeDotId);
-  window.selectDotFromWorld = id => { selectDot(id); renderDotWorld(); window.DotWorld?.focus(id); };
-  window.openDotConversationFromWorld = id => { selectDot(id); $('dotWorldModal')?.close(); };
-  window.openDotComputerFromWorld = id => { selectDot(id); $('dotWorldModal')?.close(); toggleComputerPanel(true); };
-  window.openDotActivityFromWorld = () => { $('dotWorldModal')?.close(); openActivityModal(); };
+  window.selectDotFromWorld = id => { selectDot(id); renderDotWorld(); };
   document.getElementById('dotWorldModal').addEventListener('close', () => window.DotWorld?.close());
 
   // ---------- INICIALIZACIÓN ----------
@@ -3507,7 +3347,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       const saved = await db.get('studio_state');
       if (saved) {
         state = Object.assign(state, saved);
-        if (!Array.isArray(state.runHistory)) state.runHistory = [];
         state.cfg = Object.assign({
           provider: 'gemini',
           base: PROVIDERS.gemini.base,
@@ -3595,12 +3434,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       if (e.data?.type === 'dot-console') {
         appendConsoleEntry(e.data.level, `[Vista previa] ${e.data.msg}`);
         if (e.data.level === 'error') $('btnAutoFix').classList.remove('hidden');
-        if (e.data.level === 'error' && !previewRuntimeErrorSeen && e.source === $('previewFrame')?.contentWindow && previewArtifactId && state.activeThreadId) {
-          previewRuntimeErrorSeen = true;
-          const artifact = artifacts.find(item => item.id === previewArtifactId);
-          const thread = getActiveThread();
-          if (artifact && thread) requestAutoRepair(thread.id, thread.dotId, artifact, `Error de ejecución: ${e.data.msg}`);
-        }
       }
     });
 
@@ -3619,7 +3452,6 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 
     setInterval(() => {
       if ($('activityModal')?.open) renderActivityPanel();
-      if ($('dotWorldModal')?.open) renderDotWorld();
     }, 1000);
 
     // Registro seguro de Service Worker
