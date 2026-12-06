@@ -1069,6 +1069,7 @@
   let activeArtifactIndex = -1;
   let computerTab = 'preview';
   let consoleLogs = [];
+  const consoleArtifactIds = new Set();
   let localDirHandle = null;
   let virtualFolderFiles = new Map();
   let providerCooldowns = new Map();
@@ -1484,6 +1485,33 @@
     }).join('');
   }
 
+  function appendConsoleEntry(level, msg, details = '') {
+    const entry = { level, msg: String(msg || ''), details: String(details || ''), at: Date.now() };
+    consoleLogs.push(entry);
+    const output = $('consoleOutput');
+    if (!output) return;
+    $('consoleCount').textContent = consoleLogs.length;
+    $('consoleCount').classList.remove('hidden');
+    const line = document.createElement('div');
+    line.className = level === 'error' ? 'text-rose-400' : level === 'warn' ? 'text-amber-300' : level === 'success' ? 'text-emerald-300' : 'text-slate-300';
+    const stamp = new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    line.append(document.createTextNode(`[${stamp}] ${msg}`));
+    if (details) {
+      const detailsEl = document.createElement('details');
+      detailsEl.className = 'mt-1 rounded-lg border border-slate-700/70 bg-slate-950/60';
+      const summary = document.createElement('summary');
+      summary.className = 'cursor-pointer px-2 py-1 text-[11px] text-indigo-300';
+      summary.textContent = 'Ver código generado';
+      const pre = document.createElement('pre');
+      pre.className = 'max-h-72 overflow-auto whitespace-pre-wrap break-words border-t border-slate-700/70 p-2 text-[11px] text-slate-300';
+      pre.textContent = details;
+      detailsEl.append(summary, pre);
+      line.appendChild(detailsEl);
+    }
+    output.appendChild(line);
+    output.scrollTop = output.scrollHeight;
+  }
+
   function syncArtifactsFromThread() {
     const th = getActiveThread();
     const found = [];
@@ -1498,7 +1526,7 @@
         if (code.length < 20) continue;
         const titleMatch = code.match(/<title>([^<]+)<\/title>/i);
         found.push({
-          id: `${mIdx}-${bIdx++}`,
+          id: `${th.id}-${mIdx}-${bIdx++}`,
           title: titleMatch ? titleMatch[1].trim() : `Artefacto ${found.length + 1} (.${lang})`,
           lang,
           code
@@ -1506,6 +1534,11 @@
       }
     });
     artifacts = found;
+    for (const artifact of found) {
+      if (consoleArtifactIds.has(artifact.id)) continue;
+      consoleArtifactIds.add(artifact.id);
+      appendConsoleEntry('success', `Código generado: ${artifact.title} (${artifact.lang.toUpperCase()}, ${artifact.code.length} caracteres)`, artifact.code);
+    }
     $('artifactBadge').textContent = artifacts.length;
     $('artifactBadge').classList.toggle('hidden', artifacts.length === 0);
 
@@ -2549,6 +2582,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         if (artifacts.length > 0 && /html|svg/.test(artifacts[artifacts.length - 1].lang)) {
           toggleComputerPanel(true);
         }
+        appendConsoleEntry(reply.error ? 'error' : 'success', reply.error ? `@${dot.name} terminó con error.` : `@${dot.name} terminó la ejecución${artifacts.length ? ` · ${artifacts.length} artefacto(s) disponible(s)` : ' · sin artefactos de código'}.`);
       }
     }
   }
@@ -2767,7 +2801,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     a.download = `${art.title.replace(/[^a-z0-9_-]/gi, '_')}.${art.lang || 'html'}`;
     a.click();
   };
-  window.clearComputerConsole = () => { consoleLogs = []; $('consoleOutput').innerHTML = ''; $('btnAutoFix').classList.add('hidden'); };
+  window.clearComputerConsole = () => { consoleLogs = []; $('consoleOutput').innerHTML = ''; $('consoleCount').classList.add('hidden'); $('btnAutoFix').classList.add('hidden'); };
   window.triggerAutoFix = () => {
     const lastErr = consoleLogs.filter(l => l.level === 'error').pop();
     if (lastErr) quickPrompt(`La app en la Computadora arrojó este error en consola: "${lastErr.msg}". Corregilo y devolvé el código completo.`);
@@ -3398,13 +3432,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     document.addEventListener('click', () => closeToolsMenu());
     window.addEventListener('message', e => {
       if (e.data?.type === 'dot-console') {
-        consoleLogs.push(e.data);
-        $('consoleCount').textContent = consoleLogs.length;
-        $('consoleCount').classList.remove('hidden');
-        const line = document.createElement('div');
-        line.className = e.data.level === 'error' ? 'text-rose-400' : e.data.level === 'warn' ? 'text-amber-300' : 'text-slate-300';
-        line.textContent = `[${e.data.level.toUpperCase()}] ${e.data.msg}`;
-        $('consoleOutput').appendChild(line);
+        appendConsoleEntry(e.data.level, `[Vista previa] ${e.data.msg}`);
         if (e.data.level === 'error') $('btnAutoFix').classList.remove('hidden');
       }
     });
