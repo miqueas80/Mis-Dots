@@ -1120,6 +1120,7 @@
   const consoleArtifactIds = new Set();
   const autoRepairAttempts = new Map();
   const autoRepairThreadAttempts = new Map();
+  const autoRecoveryAttempts = new Map();
   let previewArtifactId = null;
   let previewRuntimeErrorSeen = false;
   let localDirHandle = null;
@@ -1693,6 +1694,20 @@
     setTimeout(() => {
       sendMessage(`[Autorreparación] La autoverificación detectó este problema en el último artefacto generado: ${reason}\nRevisá el código que acabás de generar, corregilo y devolvé el artefacto completo en un bloque de código. No expliques solamente el error: entregá el código corregido listo para ejecutar.`, { targetDotId: dotId, ignoreAttachments: true, autoRepair: true });
     }, 120);
+  }
+
+  function isRecoverableRunError(message) {
+    return /(429|408|409|5\d\d|timeout|timed out|network|fetch failed|temporar|rate limit|cuota)/i.test(String(message || ''));
+  }
+
+  function scheduleAutoRecovery(threadId, dotId, reply) {
+    if (!reply?.error || !isRecoverableRunError(reply.content)) return;
+    if ((autoRecoveryAttempts.get(threadId) || 0) >= 1) return;
+    autoRecoveryAttempts.set(threadId, 1);
+    appendConsoleEntry('warn', 'El Dot detectó un fallo transitorio. Se programó un único reintento automático.', String(reply.content || '').slice(-500));
+    setTimeout(() => {
+      sendMessage('[Recuperación automática] La ejecución anterior falló por un problema transitorio. Retomá la tarea original usando el contexto de esta conversación y entregá el resultado completo.', { targetDotId: dotId, ignoreAttachments: true, autoRecovery: true });
+    }, 350);
   }
 
   function verifyLatestArtifactAndRepair(threadId, dotId) {
@@ -2596,7 +2611,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       }
     }
 
-    if (!runOpts.autoRepair) autoRepairThreadAttempts.delete(th.id);
+    if (!runOpts.autoRepair && !runOpts.autoRecovery) {
+      autoRepairThreadAttempts.delete(th.id);
+      autoRecoveryAttempts.delete(th.id);
+    }
 
     if (isThreadBusy(th.id)) {
       toast(`${dot.name} ya está trabajando en esta conversación. Podés cambiar a otro Dot en el panel izquierdo para darle otra tarea en paralelo.`);
@@ -2685,6 +2703,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         appendConsoleEntry(reply.error ? 'error' : 'success', reply.error ? `@${dot.name} terminó con error.` : `@${dot.name} terminó la ejecución${artifacts.length ? ` · ${artifacts.length} artefacto(s) disponible(s)` : ' · sin artefactos de código'}.`);
         if (!reply.error) setTimeout(() => verifyLatestArtifactAndRepair(th.id, dot.id), 260);
       }
+      if (reply.error) scheduleAutoRecovery(th.id, dot.id, reply);
     }
   }
 
