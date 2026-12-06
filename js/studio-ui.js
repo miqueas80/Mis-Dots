@@ -482,7 +482,7 @@ export async function sendMessage(rawText, runOpts = {}) {
 
   const userMsg = { id: uid(), role: 'user', content: text, attachments: atts };
   th.messages.push(userMsg);
-  let reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [], _streaming: true };
+  let reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [], toolCalls: [], _streaming: true };
   th.messages.push(reply);
   th.updatedAt = Date.now();
 
@@ -508,13 +508,14 @@ export async function sendMessage(rawText, runOpts = {}) {
         if (step > 0) {
           if (reply.content.trim()) {
             updateMessageInDom(th.id, reply, false);
-            reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [], _streaming: true };
+            reply = { id: uid(), role: 'assistant', dotId: dot.id, content: '', tools: [], toolCalls: [], _streaming: true };
             th.messages.push(reply);
             const run = activeRuns.get(th.id);
             if (run) run.replyId = reply.id;
             updateMessageInDom(th.id, reply, true);
           } else {
             reply.content = '';
+            reply.toolCalls = [];
           }
         }
         await callModelWithFailover(dot, loopHistory, reply, onProgress, step, { signal: controller.signal });
@@ -544,7 +545,7 @@ export async function sendMessage(rawText, runOpts = {}) {
 
         updateMessageInDom(th.id, reply, false);
         if (!observations.length) break;
-        loopHistory.push({ role: 'assistant', content: reply.content });
+        loopHistory.push({ role: 'assistant', content: reply.content || '(herramientas invocadas)' });
         loopHistory.push({ role: 'user', content: `Observaciones de herramientas y respuestas de compañeros:\n${observations.join('\n\n')}` });
       }
     }
@@ -952,7 +953,7 @@ async function testCurrentProviderKey() {
       dummyReply,
       () => {},
       creds,
-      { disableWebSearch: true, noStream: true, routingModeOverride: mode }
+      { disableWebSearch: true, noStream: true, enableTools: false, routingModeOverride: mode }
     );
     providerCooldowns.delete(p);
     if (creds.model && !isInvalidAutoOrPlaceholderModel(creds.model) && freeModels[0] !== creds.model) {

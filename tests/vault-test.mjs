@@ -19,7 +19,9 @@ import { toTOON, compressReversible, retrieveCCR, crawlGraph, assembleTurn } fro
 import { TokenBudgetTracker, formatCompactTokens } from '../js/token-budget-tracker.js';
 import { safeEvalMath } from '../js/safe-calc.js';
 import { injectBridgeScript } from '../js/computer.js';
-import { extractFsWriteCommands } from '../js/agent-tools.js';
+import { extractFsWriteCommands, collectUnifiedToolCalls, executeAgentTools } from '../js/agent-tools.js';
+import { getActiveToolDefinitions, toOpenAITools, toGeminiFunctionDeclarations, toAnthropicTools } from '../js/tool-schemas.js';
+import { extractNativeToolCallsFromJson, createStreamToolAccumulator } from '../js/providers.js';
 import workerHandler from '../worker.js';
 import {
   VAULT_META_TOOLS,
@@ -671,6 +673,88 @@ import {
   assert.equal(optReq.status, 204);
   assert.ok(optReq.headers.get('Access-Control-Allow-Methods').includes('PATCH'));
   console.log('✅ Test 15 OK: CCR parseable, sin Quirks Mode, FS_WRITE con ]], worker anti-SSRF y formatCompactTokens verificados');
+}
+
+// 16. Function Calling nativo (Gemini, OpenAI streaming/JSON, Anthropic streaming/JSON) + deduplicación y ejecución
+{
+  const defs = getActiveToolDefinitions({ hasFolder: true, hasVault: true });
+  assert.ok(defs.some(d => d.name === 'search_vault') && defs.some(d => d.name === 'fs_write'));
+  const oaiTools = toOpenAITools(defs);
+  const gemDecls = toGeminiFunctionDeclarations(defs);
+  const anthTools = toAnthropicTools(defs);
+  assert.equal(oaiTools[0].type, 'function');
+  assert.equal(gemDecls[0].parameters.type, 'OBJECT');
+  assert.ok(anthTools[0].input_schema);
+
+  // Extracción JSON (Gemini, OpenAI, Anthropic)
+  const gemCalls = extractNativeToolCallsFromJson('gemini', {
+    candidates: [{ content: { parts: [{ functionCall: { name: 'calc', args: { expression: '6 * 7' } } }] } }]
+  });
+  assert.equal(gemCalls.length, 1);
+  assert.equal(gemCalls[0].args.expression, '6 * 7');
+
+  const anthCalls = extractNativeToolCallsFromJson('anthropic', {
+    content: [{ type: 'tool_use', id: 'tu_1', name: 'save_memory', input: { fact: 'Usa TS' } }]
+  });
+  assert.equal(anthCalls.length, 1);
+  assert.equal(anthCalls[0].args.fact, 'Usa TS');
+
+  // Acumulación streaming OpenAI (argumentos fragmentados en 2 chunks)
+  const oaiAcc = createStreamToolAccumulator('openai');
+  oaiAcc.pushEvent({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'calc', arguments: '{"expr' } }] } }] });
+  oaiAcc.pushEvent({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ession":"2+2"}' } }] } }] });
+  const oaiStreamed = oaiAcc.flush();
+  assert.equal(oaiStreamed.length, 1);
+  assert.equal(oaiStreamed[0].name, 'calc');
+  assert.equal(oaiStreamed[0].args.expression, '2+2');
+
+  // Acumulación streaming Anthropic (input_json_delta)
+  const anthAcc = createStreamToolAccumulator('anthropic');
+  anthAcc.pushEvent({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'tu_2', name: 'calc' } });
+  anthAcc.pushEvent({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"expression":' } });
+  anthAcc.pushEvent({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '"9*9"}' } });
+  anthAcc.pushEvent({ type: 'content_block_stop', index: 0 });
+  const anthStreamed = anthAcc.flush();
+  assert.equal(anthStreamed.length, 1);
+  assert.equal(anthStreamed[0].args.expression, '9*9');
+
+  // Deduplicación nativo + fallback [[CALC]] y ejecución directa
+  const replyMock = {
+    content: '[[CALC: 6 * 7]]',
+    tools: [],
+    toolCalls: [{ id: 'c1', name: 'calc', args: { expression: '6 * 7' } }]
+  };
+  assert.equal(collectUnifiedToolCalls(replyMock).length, 1, 'Debe deduplicar llamadas idénticas nativas + tag');
+  const obs = await executeAgentTools({ id: 'dot-core', name: 'Dot' }, replyMock, {});
+  assert.equal(obs.length, 1);
+  assert.ok(obs[0].includes('42'));
+  assert.equal(replyMock.toolCalls.length, 0);
+  console.log('✅ Test 16 OK: Function Calling nativo (Gemini/OpenAI/Anthropic), streaming y deduplicación verificados');
+}
+
+// 17. SPIDER crawlGraph en assembleTurn sin duplicar mensaje + Tailwind estático offline + CI workflow
+{
+  const nodes = [
+    { id: 'notion_search_pages', type: 'connector', title: 'Notion Buscar', tags: ['notion', 'notas'], summary: 'Busca páginas en Notion', links: ['notion_create_page'] },
+    { id: 'notion_create_page', type: 'connector', title: 'Notion Crear', tags: ['notion', 'crear'], summary: 'Crea una página en Notion', links: [] }
+  ];
+  const assembled = assembleTurn({
+    staticSystemPrefix: 'Sos Dot.',
+    userQuery: '',
+    graphNodes: nodes,
+    recentTurns: [{ role: 'user', content: 'Guardá mis notas en Notion' }],
+    providerTier: 'fast'
+  });
+  assert.equal(assembled.messages.length, 1, 'No debe duplicar el mensaje de usuario al inyectar [SPIDER_CTX]');
+  assert.ok(assembled.messages[0].content.includes('[SPIDER_CTX]') && assembled.messages[0].content.includes('notion_search_pages'));
+
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const twCss = fs.readFileSync(path.join(repoRoot, 'css/tailwind.min.css'), 'utf8');
+  assert.ok(twCss.length > 5000, 'css/tailwind.min.css debe existir compilado localmente');
+  const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+  assert.equal(indexHtml.includes('cdn.tailwindcss.com'), false, 'index.html ya no debe depender de cdn.tailwindcss.com');
+  assert.ok(fs.existsSync(path.join(repoRoot, '.github/workflows/ci.yml')), 'Debe existir el workflow CI de GitHub Actions');
+  console.log('✅ Test 17 OK: crawlGraph en vivo sin duplicar turnos, Tailwind offline local y CI workflow verificados');
 }
 
 console.log('\n🎉 Todas las pruebas de la Bóveda y regresiones de Mis Dots pasaron.');

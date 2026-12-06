@@ -169,6 +169,22 @@ export function formatMetaToolObservation(name, result) {
 }
 
 /**
+ * Comprime y formatea resultados de `search_vault` con TOON + CCR compartidos entre loop y UI.
+ */
+export async function formatCompressedToolObservation(name, result, budgetTracker = tokenBudgetTracker) {
+  if (name === 'search_vault' && result?.results?.length) {
+    const tab = trySerializeTabular(result.results, 'vault_hits');
+    const ccr = await compressReversible(tab.text, { threshold: 1100, previewChars: 550, label: 'search_vault' });
+    const saved = (tab.savedChars || 0) + (ccr.savedChars || 0);
+    if (saved > 0 && budgetTracker) {
+      budgetTracker.recordSpiderSavings(estimateTokens(' '.repeat(saved)));
+    }
+    return `Resultados search_vault (${result.count} en ${result.elapsedMs} ms):\n${ccr.text}`;
+  }
+  return formatMetaToolObservation(name, result);
+}
+
+/**
  * Bucle agéntico con failover multi-proveedor y rotación ante 403/429/timeout sin romper el turno.
  */
 export async function runFailoverAgentLoop({
@@ -275,15 +291,7 @@ export async function runFailoverAgentLoop({
     for (const call of calls) {
       const result = await dispatchMetaTool(call.name, call.args, metaCtx);
       toolLog.push({ step, name: call.name, args: call.args, result });
-      let obsText = formatMetaToolObservation(call.name, result);
-      if (call.name === 'search_vault' && result?.results?.length) {
-        const tab = trySerializeTabular(result.results, 'vault_hits');
-        const ccr = await compressReversible(tab.text, { threshold: 1100, previewChars: 550, label: 'search_vault' });
-        obsText = `Resultados search_vault (${result.count} en ${result.elapsedMs} ms):\n${ccr.text}`;
-        const saved = (tab.savedChars || 0) + (ccr.savedChars || 0);
-        if (saved > 0 && budgetTracker) budgetTracker.recordSpiderSavings(estimateTokens(' '.repeat(saved)));
-      }
-      observations.push(obsText);
+      observations.push(await formatCompressedToolObservation(call.name, result, budgetTracker));
     }
 
     history.push({ role: 'assistant', content: assistantText });

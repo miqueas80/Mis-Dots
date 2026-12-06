@@ -26,6 +26,7 @@ export class VaultSearchIndex {
   constructor() {
     this.entries = [];        // Metadatos livianos: { id, type, name, category, tags, summary, ... }
     this.tokenMap = new Map(); // token -> Array<{ idx, weight }>
+    this.prefix3Map = new Map(); // first 3 chars -> Array<token>
     this.ready = false;
   }
 
@@ -35,6 +36,7 @@ export class VaultSearchIndex {
   buildFromLightRecords(records) {
     this.entries = [];
     this.tokenMap.clear();
+    this.prefix3Map.clear();
 
     for (let i = 0; i < records.length; i++) {
       const r = records[i];
@@ -77,6 +79,15 @@ export class VaultSearchIndex {
         if (!bucket) {
           bucket = [];
           this.tokenMap.set(tok, bucket);
+          if (tok.length >= 3) {
+            const p3 = tok.slice(0, 3);
+            let pList = this.prefix3Map.get(p3);
+            if (!pList) {
+              pList = [];
+              this.prefix3Map.set(p3, pList);
+            }
+            pList.push(tok);
+          }
         }
         bucket.push({ idx, weight });
       }
@@ -119,13 +130,18 @@ export class VaultSearchIndex {
           scores.set(idx, (scores.get(idx) || 0) + weight * (1 + idf));
         }
       }
-      // 2) Coincidencia por prefijo para consultas parciales (ej. "gith" -> "github")
+      // 2) Coincidencia por prefijo O(1) usando índice de 3 caracteres (ej. "gith" -> "github")
       if (qTok.length >= 3) {
-        for (const [tok, bucket] of this.tokenMap.entries()) {
-          if (tok !== qTok && tok.startsWith(qTok)) {
-            for (let i = 0; i < bucket.length; i++) {
-              const { idx, weight } = bucket[i];
-              scores.set(idx, (scores.get(idx) || 0) + weight * 0.75);
+        const candidates = this.prefix3Map.get(qTok.slice(0, 3));
+        if (candidates) {
+          for (let c = 0; c < candidates.length; c++) {
+            const tok = candidates[c];
+            if (tok !== qTok && tok.startsWith(qTok)) {
+              const bucket = this.tokenMap.get(tok);
+              for (let i = 0; i < bucket.length; i++) {
+                const { idx, weight } = bucket[i];
+                scores.set(idx, (scores.get(idx) || 0) + weight * 0.75);
+              }
             }
           }
         }

@@ -1,0 +1,54 @@
+name: CI — Mis Dots Studio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify JavaScript syntax
+        run: |
+          for f in sw.js worker.js js/*.js tests/*.mjs; do
+            node --check "$f"
+            echo "OK: $f"
+          done
+
+      - name: Validate JSON catalogs, manifest, and Service Worker assets
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            for (const f of ["manifest.json", "catalog/manifest.json", "catalog/core-connectors.json", "catalog/core-skills.json"]) {
+              JSON.parse(fs.readFileSync(f, "utf8"));
+              console.log("Valid JSON:", f);
+            }
+            const sw = fs.readFileSync("sw.js", "utf8");
+            const block = sw.match(/APP_SHELL = \[([\s\S]*?)\];/)[1];
+            const files = [...block.matchAll(/\x27([^\x27]+)\x27/g)].map(m => m[1]).filter(p => p !== "./");
+            const missing = files.filter(p => !fs.existsSync(p.replace(/^\.\//, "")));
+            if (missing.length) {
+              console.error("Missing APP_SHELL files:", missing);
+              process.exit(1);
+            }
+            const html = fs.readFileSync("index.html", "utf8");
+            if (/\bon(?:click|change|input|submit)=/.test(html)) {
+              console.error("Found unsafe inline event handlers in index.html");
+              process.exit(1);
+            }
+            console.log("SW assets & HTML security check OK (" + files.length + " cached files)");
+          '
+
+      - name: Run automated test suite
+        run: node tests/vault-test.mjs

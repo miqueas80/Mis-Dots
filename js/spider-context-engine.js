@@ -352,14 +352,31 @@ export function assembleTurn({
   let savedChars = 0;
   let dynamicContextParts = [];
 
-  if (Array.isArray(graphNodes) && graphNodes.length) {
+  // Recortar historial reciente dentro del presupuesto de turnos
+  const cleanRecent = Array.isArray(recentTurns) ? recentTurns.filter(m => m && !m.error) : [];
+  const trimmedTurns = cleanRecent.slice(-profile.maxTurns);
+  if (cleanRecent.length > trimmedTurns.length) {
+    const dropped = cleanRecent.slice(0, cleanRecent.length - trimmedTurns.length);
+    savedChars += dropped.reduce((acc, m) => acc + String(m.content || '').length, 0);
+  }
+
+  const messages = trimmedTurns.map(m => ({
+    role: m.role,
+    content: String(m.content || ''),
+    attachments: m.attachments
+  }));
+
+  const effectiveQuery = String(userQuery || '').trim()
+    || (messages.length && messages[messages.length - 1].role === 'user' ? messages[messages.length - 1].content : '');
+
+  if (Array.isArray(graphNodes) && graphNodes.length && effectiveQuery) {
     const rawGraphChars = JSON.stringify(graphNodes).length;
-    const crawled = crawlGraph(userQuery, graphNodes, {
+    const crawled = crawlGraph(effectiveQuery, graphNodes, {
       maxSeeds: ultraSaveMode ? 2 : 4,
       maxHops: 1,
       charBudget: Math.floor(profile.charBudget * 0.65)
     });
-    if (crawled.serialized) {
+    if (crawled.serialized && crawled.totalCandidates > 0) {
       dynamicContextParts.push(crawled.serialized);
       savedChars += Math.max(0, rawGraphChars - crawled.usedChars);
     }
@@ -375,27 +392,14 @@ export function assembleTurn({
     }
   }
 
-  // Recortar historial reciente dentro del presupuesto de turnos
-  const cleanRecent = Array.isArray(recentTurns) ? recentTurns.filter(m => m && !m.error) : [];
-  const trimmedTurns = cleanRecent.slice(-profile.maxTurns);
-  if (cleanRecent.length > trimmedTurns.length) {
-    const dropped = cleanRecent.slice(0, cleanRecent.length - trimmedTurns.length);
-    savedChars += dropped.reduce((acc, m) => acc + String(m.content || '').length, 0);
-  }
-
-  const messages = trimmedTurns.map(m => ({
-    role: m.role,
-    content: String(m.content || ''),
-    attachments: m.attachments
-  }));
-
   if (dynamicContextParts.length) {
     const ctxBlock = `[SPIDER_CTX]\n${dynamicContextParts.join('\n\n')}\n[/SPIDER_CTX]`;
-    if (userQuery) {
-      messages.push({ role: 'user', content: `${ctxBlock}\n\n${userQuery}` });
-    } else if (messages.length && messages[messages.length - 1].role === 'user') {
+    const lastIsSameUser = messages.length && messages[messages.length - 1].role === 'user' && (!userQuery || messages[messages.length - 1].content === userQuery);
+    if (lastIsSameUser) {
       const last = messages[messages.length - 1];
       messages[messages.length - 1] = { ...last, content: `${ctxBlock}\n\n${last.content}` };
+    } else if (userQuery) {
+      messages.push({ role: 'user', content: `${ctxBlock}\n\n${userQuery}` });
     } else {
       messages.push({ role: 'user', content: ctxBlock });
     }

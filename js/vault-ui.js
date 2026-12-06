@@ -21,9 +21,9 @@ import {
   importCatalogBatch
 } from './vault-db.js';
 import { vaultSearch } from './vault-search.js';
-import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool, formatMetaToolObservation } from './agent-loop.js';
+import { buildVaultMetaPrompt, parseMetaToolCalls, dispatchMetaTool, formatCompressedToolObservation } from './agent-loop.js';
 import { GOOGLE_CLIENT_ID, GOOGLE_OAUTH_AUTH_REF, GOOGLE_OAUTH_SCOPES } from './config.js';
-import { assembleTurn, trySerializeTabular, compressReversible, estimateTokens } from './spider-context-engine.js';
+import { assembleTurn } from './spider-context-engine.js';
 import { tokenBudgetTracker, formatCompactTokens } from './token-budget-tracker.js';
 
 let cachedCounts = { connectors: 0, skills: 0, credentials: 0 };
@@ -173,23 +173,23 @@ export function getVaultPromptBlock() {
   return buildVaultMetaPrompt(cachedCounts);
 }
 
-export async function runVaultMetaToolsFromReply(reply, { defaultProxyUrl = '', signal = null } = {}) {
-  const calls = parseMetaToolCalls(reply.content || '');
-  if (!calls.length) return [];
+export async function runVaultToolCalls(calls, reply, { defaultProxyUrl = '', signal = null } = {}) {
+  if (!Array.isArray(calls) || !calls.length) return [];
   const observations = [];
 
   for (const call of calls) {
     const labelMap = {
-      search_vault: `Bóveda: buscando "${String(call.args.query || '').slice(0, 32)}"`,
-      load_skill: `Bóveda: cargando skill "${call.args.skill_id || ''}"`,
-      execute_connector: `Bóveda: ejecutando "${call.args.connector_id || ''}"`
+      search_vault: `Bóveda: buscando "${String(call.args?.query || '').slice(0, 32)}"`,
+      load_skill: `Bóveda: cargando skill "${call.args?.skill_id || ''}"`,
+      execute_connector: `Bóveda: ejecutando "${call.args?.connector_id || ''}"`,
+      read_ccr: `Bóveda: leyendo CCR "${call.args?.ccrId || call.args?.id || ''}"`
     };
     const badge = labelMap[call.name] || `Bóveda: ${call.name}`;
-    if (Array.isArray(reply.tools) && !reply.tools.includes(badge)) {
+    if (Array.isArray(reply?.tools) && !reply.tools.includes(badge)) {
       reply.tools.push(badge);
     }
 
-    const res = await dispatchMetaTool(call.name, call.args, {
+    const res = await dispatchMetaTool(call.name, call.args || {}, {
       defaultProxyUrl,
       signal,
       onConfirm: requestConsequentialConfirmation
@@ -197,17 +197,14 @@ export async function runVaultMetaToolsFromReply(reply, { defaultProxyUrl = '', 
     if (call.name === 'execute_connector' && res?.errorCode === 'auth_required') {
       showAuthRequiredBanner(res);
     }
-    let obsText = formatMetaToolObservation(call.name, res);
-    if (call.name === 'search_vault' && res?.results?.length) {
-      const tab = trySerializeTabular(res.results, 'vault_hits');
-      const ccr = await compressReversible(tab.text, { threshold: 1100, previewChars: 550, label: 'search_vault' });
-      obsText = `Resultados search_vault (${res.count} en ${res.elapsedMs} ms):\n${ccr.text}`;
-      const saved = (tab.savedChars || 0) + (ccr.savedChars || 0);
-      if (saved > 0) tokenBudgetTracker.recordSpiderSavings(estimateTokens(' '.repeat(saved)));
-    }
-    observations.push(obsText);
+    observations.push(await formatCompressedToolObservation(call.name, res, tokenBudgetTracker));
   }
   return observations;
+}
+
+export async function runVaultMetaToolsFromReply(reply, { defaultProxyUrl = '', signal = null } = {}) {
+  const calls = parseMetaToolCalls(reply.content || '');
+  return runVaultToolCalls(calls, reply, { defaultProxyUrl, signal });
 }
 
 /**
@@ -935,6 +932,7 @@ window.MisDotsVault = {
   getCounts: getCachedVaultCounts,
   getPromptBlock: getVaultPromptBlock,
   runMetaTools: runVaultMetaToolsFromReply,
+  runToolCalls: runVaultToolCalls,
   spider: {
     assembleTurn,
     getLightNodes: () => vaultSearch.getLightNodes(400),

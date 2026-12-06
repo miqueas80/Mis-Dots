@@ -23,6 +23,124 @@ import {
   virtualFolderFiles
 } from './state.js';
 
+import {
+  getActiveToolDefinitions,
+  toOpenAITools,
+  toGeminiFunctionDeclarations,
+  toAnthropicTools,
+  parseToolCallArguments
+} from './tool-schemas.js';
+
+export function extractNativeToolCallsFromJson(prov, json) {
+  const calls = [];
+  if (!json || typeof json !== 'object') return calls;
+  if (prov === 'gemini') {
+    const parts = json.candidates?.[0]?.content?.parts || [];
+    parts.forEach((p, idx) => {
+      if (p?.functionCall?.name) {
+        calls.push({
+          id: p.functionCall.id || `gem-${Date.now()}-${idx}`,
+          name: String(p.functionCall.name),
+          args: parseToolCallArguments(p.functionCall.args)
+        });
+      }
+    });
+  } else if (prov === 'anthropic') {
+    (json.content || []).forEach(block => {
+      if (block?.type === 'tool_use' && block.name) {
+        calls.push({
+          id: block.id || `anth-${Date.now()}`,
+          name: String(block.name),
+          args: parseToolCallArguments(block.input)
+        });
+      }
+    });
+  } else {
+    const toolCalls = json.choices?.[0]?.message?.tool_calls || [];
+    toolCalls.forEach((tc, idx) => {
+      const fnName = tc?.function?.name;
+      if (fnName) {
+        calls.push({
+          id: tc.id || `oai-${Date.now()}-${idx}`,
+          name: String(fnName),
+          args: parseToolCallArguments(tc.function.arguments)
+        });
+      }
+    });
+  }
+  return calls;
+}
+
+export function createStreamToolAccumulator(prov) {
+  const openaiByIndex = new Map();
+  const anthropicBlocks = new Map();
+  const finalized = [];
+
+  return {
+    pushEvent(ev) {
+      if (!ev || typeof ev !== 'object') return;
+      if (prov === 'gemini') {
+        const parts = ev.candidates?.[0]?.content?.parts || [];
+        parts.forEach((p, idx) => {
+          if (p?.functionCall?.name) {
+            finalized.push({
+              id: p.functionCall.id || `gem-${Date.now()}-${finalized.length}-${idx}`,
+              name: String(p.functionCall.name),
+              args: parseToolCallArguments(p.functionCall.args)
+            });
+          }
+        });
+      } else if (prov === 'anthropic') {
+        if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') {
+          anthropicBlocks.set(ev.index, {
+            id: ev.content_block.id || `anth-${Date.now()}-${ev.index}`,
+            name: String(ev.content_block.name || ''),
+            rawArgs: ''
+          });
+        } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'input_json_delta') {
+          const b = anthropicBlocks.get(ev.index);
+          if (b) b.rawArgs += String(ev.delta.partial_json || '');
+        } else if (ev.type === 'content_block_stop' && anthropicBlocks.has(ev.index)) {
+          const b = anthropicBlocks.get(ev.index);
+          anthropicBlocks.delete(ev.index);
+          if (b.name) {
+            finalized.push({ id: b.id, name: b.name, args: parseToolCallArguments(b.rawArgs) });
+          }
+        }
+      } else {
+        const deltaCalls = ev.choices?.[0]?.delta?.tool_calls;
+        if (Array.isArray(deltaCalls)) {
+          for (const tc of deltaCalls) {
+            const idx = tc.index ?? 0;
+            let entry = openaiByIndex.get(idx);
+            if (!entry) {
+              entry = { id: tc.id || `oai-${Date.now()}-${idx}`, name: '', rawArgs: '' };
+              openaiByIndex.set(idx, entry);
+            }
+            if (tc.id) entry.id = tc.id;
+            if (tc.function?.name) entry.name += tc.function.name;
+            if (tc.function?.arguments) entry.rawArgs += tc.function.arguments;
+          }
+        }
+      }
+    },
+    flush() {
+      const out = [...finalized];
+      for (const entry of openaiByIndex.values()) {
+        if (entry.name) {
+          out.push({ id: entry.id, name: entry.name, args: parseToolCallArguments(entry.rawArgs) });
+        }
+      }
+      for (const b of anthropicBlocks.values()) {
+        if (b.name) {
+          out.push({ id: b.id, name: b.name, args: parseToolCallArguments(b.rawArgs) });
+        }
+      }
+      return out;
+    }
+  };
+}
+
 let lastRoutedLabel = '';
 export function getLastRoutedLabel() { return lastRoutedLabel; }
 export function setLastRoutedLabel(val) { lastRoutedLabel = String(val || ''); }
@@ -349,10 +467,14 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
 
   const baseSysPrompt = buildDotSystemPrompt(dot);
   const dotTemp = Number.isFinite(Number(dot?.temp)) ? Number(dot.temp) : null;
+  const lightGraphNodes = (opts.step === 0 || opts.step === undefined) && opts.enableTools !== false && spiderBridge?.getLightNodes
+    ? spiderBridge.getLightNodes()
+    : [];
   const assembled = spiderBridge
     ? spiderBridge.assembleTurn({
         staticSystemPrefix: baseSysPrompt,
         userQuery: '',
+        graphNodes: lightGraphNodes,
         recentTurns: compactConversationForModel(messages),
         providerTier: creds.effort === 'heavy' ? 'heavy' : 'fast',
         ultraSaveMode,
@@ -371,6 +493,13 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
   const temp = Number(assembled.temperature ?? 0.5);
   const maxTokensOut = Number(assembled.max_tokens ?? 4096);
   const useStream = !opts.noStream;
+  const enableNativeTools = opts.enableTools !== false && !opts.disableNativeTools;
+  const toolDefs = enableNativeTools
+    ? getActiveToolDefinitions({
+        hasFolder: Boolean(getLocalDirHandle() || virtualFolderFiles.size),
+        hasVault: Boolean(typeof window !== 'undefined' && window.MisDotsVault)
+      })
+    : [];
   const inputCharsTotal = sysPrompt.length + effectiveMessages.reduce((acc, m) => acc + String(m.content || '').length, 0);
   let capturedUsage = null;
 
@@ -384,9 +513,10 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
       systemInstruction: { parts: [{ text: sysPrompt }] },
       generationConfig: { temperature: temp, maxOutputTokens: maxTokensOut }
     };
-    if (state.cfg.webSearch && !opts.disableWebSearch) {
-      body.tools = [{ google_search: {} }];
-    }
+    const geminiTools = [];
+    if (toolDefs.length) geminiTools.push({ functionDeclarations: toGeminiFunctionDeclarations(toolDefs) });
+    if (state.cfg.webSearch && !opts.disableWebSearch) geminiTools.push({ google_search: {} });
+    if (geminiTools.length) body.tools = geminiTools;
   } else if (prov === 'anthropic') {
     url = `${base}/v1/messages`;
     headers = {
@@ -403,6 +533,7 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
       stream: useStream,
       messages: formatMessagesForAnthropic(effectiveMessages)
     };
+    if (toolDefs.length) body.tools = toAnthropicTools(toolDefs);
   } else {
     url = buildOpenAiUrl(base, 'chat/completions', prov);
     headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${creds.key}` };
@@ -417,6 +548,10 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
       stream: useStream,
       messages: [{ role: 'system', content: sysPrompt }, ...effectiveMessages.map(formatMessageForOpenAI)]
     };
+    if (toolDefs.length) {
+      body.tools = toOpenAITools(toolDefs);
+      body.tool_choice = 'auto';
+    }
   }
 
   const res = await fetchWithCorsFallback(url, {
@@ -450,6 +585,16 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
       });
     }
 
+    // Fallback transparente si el modelo/gateway no soporta Function Calling nativo (vuelve a etiquetas [[TAG]])
+    if (enableNativeTools && (res.status === 400 || res.status === 422) && /tool|function|schema|unsupported|not support/i.test(detail)) {
+      return callSingleProviderStream(dot, messages, reply, onProgress, creds, {
+        ...opts,
+        disableNativeTools: true,
+        overrideModel: model,
+        triedModels: [...triedModels]
+      });
+    }
+
     const shouldRotateFree = res.status === 403 || res.status === 429 || res.status === 402 || isModelMissing;
     const maxFreeAttempts = Math.min(Math.max(freeList.length + 4, 6), 10);
     if (shouldRotateFree && triedModels.size < maxFreeAttempts) {
@@ -474,6 +619,8 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
   }
 
   const contentType = res.headers.get('content-type') || '';
+  if (!Array.isArray(reply.toolCalls)) reply.toolCalls = [];
+
   if (!useStream || contentType.includes('application/json') || !res.body) {
     const json = await res.json();
     if (prov === 'gemini') {
@@ -487,6 +634,8 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
       if (json.usage) capturedUsage = json.usage;
       reply.content += json.choices?.[0]?.message?.content || '';
     }
+    const nativeCalls = extractNativeToolCallsFromJson(prov, json);
+    if (nativeCalls.length) reply.toolCalls.push(...nativeCalls);
     if (spiderBridge) {
       spiderBridge.recordTurn({
         provider: prov,
@@ -503,6 +652,7 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
+  const toolAcc = createStreamToolAccumulator(prov);
   let buffer = '';
 
   while (true) {
@@ -517,6 +667,8 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
       if (!data || data === '[DONE]') continue;
       let ev;
       try { ev = JSON.parse(data); } catch { continue; }
+
+      toolAcc.pushEvent(ev);
 
       if (prov === 'gemini') {
         if (ev.error) throw new Error(ev.error.message || 'Error Gemini');
@@ -537,7 +689,10 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
     }
   }
 
-  if (spiderBridge && reply.content.trim()) {
+  const streamedCalls = toolAcc.flush();
+  if (streamedCalls.length) reply.toolCalls.push(...streamedCalls);
+
+  if (spiderBridge && (reply.content.trim() || reply.toolCalls.length)) {
     spiderBridge.recordTurn({
       provider: prov,
       model,
@@ -548,7 +703,7 @@ export async function callSingleProviderStream(dot, messages, reply, onProgress,
     });
   }
 
-  if (!reply.content.trim() && !opts.noStream) {
+  if (!reply.content.trim() && !reply.toolCalls.length && !opts.noStream) {
     return callSingleProviderStream(dot, messages, reply, onProgress, creds, {
       ...opts,
       noStream: true,
@@ -575,11 +730,12 @@ export async function callModelWithFailover(dot, messages, reply, onProgress, st
     try {
       if (i > 0) {
         reply.content = '';
+        reply.toolCalls = [];
         const tag = `Auto-Failover → ${label} (${creds.model})`;
         if (!reply.tools.includes(tag)) reply.tools.push(tag);
         onProgress();
       }
-      await callSingleProviderStream(dot, messages, reply, onProgress, creds, { signal: opts.signal });
+      await callSingleProviderStream(dot, messages, reply, onProgress, creds, { signal: opts.signal, step });
       providerCooldowns.delete(creds.provider);
       const suffix = state.cfg.routingMode === 'manual' ? '' : ' (Auto)';
       lastRoutedLabel = `${label} · ${creds.model}${suffix}`;
