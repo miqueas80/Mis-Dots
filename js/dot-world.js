@@ -1103,7 +1103,9 @@ function payloadData(payload) {
   return {
     dots: (payload?.dots || []).map(d => ({
       id: String(d.id), name: d.name || 'Dot', role: d.role || '',
-      color: d.color || '#f97316', busy: Boolean(d.busy)
+      color: d.color || '#f97316', busy: Boolean(d.busy),
+      phase: d.phase || (d.busy ? 'Trabajando…' : 'Disponible'),
+      title: d.title || '', elapsed: d.elapsed || '', delegated: Boolean(d.delegated)
     })),
     activeId: payload?.activeId || null
   };

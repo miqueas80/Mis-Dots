@@ -500,7 +500,12 @@
         </div>
         <div class="dot-world-tip">Arrastrá para orbitar · rueda para acercar · clic en un Dot para hablarle</div>
       </div>
-      <aside class="dot-world-panel"><h3>Tu equipo</h3><div id="dotWorldList" class="dot-world-list"></div><div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y teclean en sus escritorios cuando tienen una tarea. El rombo violeta marca al Dot activo.</div></aside>
+      <aside class="dot-world-panel">
+        <div id="dotWorldContext" class="mb-3 rounded-2xl border border-indigo-400/25 bg-indigo-500/5 p-3"></div>
+        <h3>Tu equipo</h3>
+        <div id="dotWorldList" class="dot-world-list"></div>
+        <div class="dot-world-legend"><strong>Cómo funciona</strong>Los Dots caminan, se sientan y trabajan según su fase. El rombo violeta marca al Dot activo.</div>
+      </aside>
     </div>
   </div>
 </dialog>
@@ -3296,6 +3301,23 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     };
   }
   function dotWorldStatus(dot) { return dotWorldRun(dot).phase; }
+  function dotWorldArtifactCount(dotId) {
+    const thread = state.threads.find(t => t.dotId === dotId);
+    if (!thread) return 0;
+    return thread.messages.reduce((count, message) => count + ((message.content || '').match(/```(?:html|svg|xml|js|javascript|css|json|md|markdown)?\n[\s\S]*?```/gi) || []).length, 0);
+  }
+  function renderDotWorldContext() {
+    const panel = $('dotWorldContext');
+    if (!panel) return;
+    const dot = state.dots.find(d => d.id === state.activeDotId) || state.dots[0];
+    if (!dot) {
+      panel.innerHTML = '<div class="text-xs text-slate-400">Seleccioná un Dot para ver su actividad.</div>';
+      return;
+    }
+    const info = dotWorldRun(dot);
+    const artifactsCount = dotWorldArtifactCount(dot.id);
+    panel.innerHTML = `<div class="flex items-center gap-2.5 mb-2"><img src="${esc(getDotAvatar(dot))}" alt="${esc(dot.name)}" class="w-9 h-9 object-contain rounded-xl" style="background:${dot.color}1a"><div class="min-w-0"><strong class="block text-sm truncate">${esc(dot.name)}</strong><span class="block text-[10px] text-slate-500 dark:text-slate-400 truncate">${esc(dot.role || 'Agente')}</span></div></div><div class="rounded-xl bg-white/70 dark:bg-slate-900/40 p-2.5 space-y-1 text-[11px]"><div class="flex justify-between gap-2"><span class="text-slate-500">Estado</span><strong class="text-indigo-500">${esc(info.phase)}${info.elapsed ? ` · ${esc(info.elapsed)}` : ''}</strong></div>${info.title ? `<div class="flex justify-between gap-2"><span class="text-slate-500">Tarea</span><span class="max-w-[150px] truncate text-right">${esc(info.title)}</span></div>` : ''}<div class="flex justify-between gap-2"><span class="text-slate-500">Artefactos</span><span>${artifactsCount}</span></div></div><div class="grid grid-cols-2 gap-1.5 mt-2"><button type="button" onclick="openDotConversationFromWorld('${dot.id}')" class="rounded-lg bg-indigo-600 px-2 py-1.5 text-[10px] font-semibold text-white hover:bg-indigo-500">Ver conversación</button><button type="button" onclick="openDotComputerFromWorld('${dot.id}')" class="rounded-lg border border-indigo-400/40 px-2 py-1.5 text-[10px] font-semibold text-indigo-500 hover:bg-indigo-500/10">Computadora</button></div><button type="button" onclick="openDotActivityFromWorld()" class="w-full mt-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1.5 text-[10px] font-semibold text-slate-500 hover:border-indigo-400">Abrir Centro de actividad</button>`;
+  }
   function dotWorldPayload() {
     return {
       dots: (state.dots || []).map(d => ({
@@ -3306,6 +3328,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     };
   }
   function renderDotWorld() {
+    renderDotWorldContext();
     const list = $('dotWorldList');
     if (!list) return;
     const dots = state.dots || [];
@@ -3338,7 +3361,10 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   window.rotateDotWorld = direction => window.DotWorld?.rotate(direction);
   window.resetDotWorldCamera = () => window.DotWorld?.setCameraPreset?.(0.62, 0.96, 18);
   window.focusActiveDotWorld = () => window.DotWorld?.focus(state.activeDotId);
-  window.selectDotFromWorld = id => { selectDot(id); renderDotWorld(); };
+  window.selectDotFromWorld = id => { selectDot(id); renderDotWorld(); window.DotWorld?.focus(id); };
+  window.openDotConversationFromWorld = id => { selectDot(id); $('dotWorldModal')?.close(); };
+  window.openDotComputerFromWorld = id => { selectDot(id); $('dotWorldModal')?.close(); toggleComputerPanel(true); };
+  window.openDotActivityFromWorld = () => { $('dotWorldModal')?.close(); openActivityModal(); };
   document.getElementById('dotWorldModal').addEventListener('close', () => window.DotWorld?.close());
 
   // ---------- INICIALIZACIÓN ----------
