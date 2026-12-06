@@ -1929,6 +1929,9 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
             const subCtx = { thread, signal: ctx.signal, depth: depth + 1, callStack: subStack };
             const subObs = await executeAgentTools(targetDot, subReply, subCtx);
             if (thread) updateMessageInDom(thread.id, subReply, false);
+            // Si el Dot delegado ya produjo un resultado, no lo hagas delegar de
+            // nuevo en el mismo turno: evita ciclos y duplicación de contexto.
+            if (subCtx.insertedSubMessages) break;
             if (!subObs.length) break;
             subHistory.push({ role: 'assistant', content: subReply.content });
             subHistory.push({ role: 'user', content: `Observaciones de herramientas:\n${subObs.join('\n\n')}` });
@@ -1982,6 +1985,19 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     });
     if (m.content) content.push({ type: 'text', text: m.content });
     return { role: m.role, content };
+  }
+
+  function compactConversationForModel(messages) {
+    return (Array.isArray(messages) ? messages : []).map(m => {
+      let content = String(m?.content || '');
+      if (m?.role === 'assistant' && /```[\s\S]*?```/.test(content)) {
+        content = content.replace(/```[\s\S]*?```/g, '[Artefacto de código previo omitido del contexto; sigue disponible en la Computadora.]');
+      }
+      if (content.length > 6000) {
+        content = `${content.slice(0, 4200)}\n[…contenido previo compactado…]\n${content.slice(-1200)}`;
+      }
+      return { ...m, content };
+    });
   }
 
   async function fetchWithCorsFallback(url, options, prov = '') {
@@ -2233,11 +2249,11 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       ? spiderBridge.assembleTurn({
           staticSystemPrefix: baseSysPrompt,
           userQuery: '',
-          recentTurns: messages,
+          recentTurns: compactConversationForModel(messages),
           providerTier: creds.effort === 'heavy' ? 'heavy' : 'fast',
           ultraSaveMode
         })
-      : { system: baseSysPrompt, messages, max_tokens: 2048, temperature: Number(dot.temp ?? 0.1), metrics: { estimatedTokensSaved: 0 } };
+      : { system: baseSysPrompt, messages: compactConversationForModel(messages), max_tokens: 2048, temperature: Number(dot.temp ?? 0.1), metrics: { estimatedTokensSaved: 0 } };
 
     const sysPrompt = assembled.system;
     const effectiveMessages = assembled.messages.length ? assembled.messages : messages;
@@ -2563,6 +2579,18 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
           const toolCtx = { thread: th, signal: controller.signal, depth: 0, callStack: new Set([dot.id]), insertedSubMessages: false };
           const observations = await executeAgentTools(dot, reply, toolCtx);
           setRunPhase(th.id, 'Revisando resultado');
+          if (toolCtx.insertedSubMessages) {
+            // Builder/Scout ya dejó su respuesta en el hilo. No volver a enviar
+            // el HTML completo al modelo principal: eso duplicaba artefactos y
+            // disparaba un segundo consumo enorme de tokens.
+            const delegated = [...th.messages].reverse().find(m => m.delegatedBy === dot.name && m.content?.trim());
+            const delegatedDot = delegated ? state.dots.find(d => d.id === delegated.dotId) : null;
+            reply.content = delegatedDot
+              ? `Delegué la tarea a @${delegatedDot.name}. Su resultado quedó arriba y está disponible en la Computadora.`
+              : 'La tarea delegada terminó y su resultado quedó disponible en la Computadora.';
+            updateMessageInDom(th.id, reply, false);
+            break;
+          }
           updateMessageInDom(th.id, reply, false);
           if (!observations.length) break;
           loopHistory.push({ role: 'assistant', content: reply.content });
