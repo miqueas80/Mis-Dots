@@ -90,6 +90,26 @@ function makeLabel(text, accent) {
   return t;
 }
 
+function makeStatusLabel(text, color) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(9,15,27,.88)';
+  g.strokeStyle = color || '#818cf8';
+  g.lineWidth = 5;
+  g.beginPath();
+  g.roundRect ? g.roundRect(10, 10, 492, 76, 28) : g.rect(10, 10, 492, 76);
+  g.fill(); g.stroke();
+  g.fillStyle = '#f8fafc';
+  g.font = '700 34px Inter, system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const value = String(text || 'Disponible');
+  g.fillText(value.length > 24 ? value.slice(0, 23) + '…' : value, 256, 49);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makeBubbleTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -143,6 +163,10 @@ class DotCharacter {
     this.color = data.color || '#f97316';
     this.name = data.name || 'Dot';
     this.role = data.role || '';
+    this.phase = data.phase || (this.busy ? 'Trabajando…' : 'Disponible');
+    this.title = data.title || '';
+    this.elapsed = data.elapsed || '';
+    this.delegated = Boolean(data.delegated);
     this.state = 'idle';
     this.target = new THREE.Vector3();
     this.walkPhase = Math.random() * 10;
@@ -300,6 +324,13 @@ class DotCharacter {
     this.label.renderOrder = 30;
     this.group.add(this.label);
 
+    this.statusMat = new THREE.SpriteMaterial({ map: makeStatusLabel(this.phase, this.statusColor()), transparent: true, depthTest: false });
+    this.statusLabel = new THREE.Sprite(this.statusMat);
+    this.statusLabel.scale.set(1.38, 0.26, 1);
+    this.statusLabel.position.set(0, 1.45, 0);
+    this.statusLabel.renderOrder = 30;
+    this.group.add(this.statusLabel);
+
     // Rombo del Dot activo
     this.plumbob = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), new THREE.MeshStandardMaterial({
       color: '#a78bfa', emissive: '#8b5cf6', emissiveIntensity: 1.6, roughness: 0.2, metalness: 0.1
@@ -350,6 +381,23 @@ class DotCharacter {
       this.antenna.material.emissive.copy(c);
     }
     this.busy = Boolean(data.busy);
+    this.phase = data.phase || (this.busy ? 'Trabajando…' : 'Disponible');
+    this.title = data.title || '';
+    this.elapsed = data.elapsed || '';
+    this.delegated = Boolean(data.delegated);
+    const nextMap = makeStatusLabel(this.phase, this.statusColor());
+    this.statusMat.map?.dispose();
+    this.statusMat.map = nextMap;
+    this.statusMat.needsUpdate = true;
+  }
+
+  statusColor() {
+    if (!this.busy) return '#64748b';
+    if (this.delegated || /^Delegando/i.test(this.phase)) return '#f59e0b';
+    if (/Pensando/i.test(this.phase)) return '#a78bfa';
+    if (/Revisando/i.test(this.phase)) return '#22d3ee';
+    if (/Simulando/i.test(this.phase)) return '#34d399';
+    return '#818cf8';
   }
 
   setActive(active) { this.active = active; }
@@ -470,7 +518,7 @@ class DotCharacter {
     this.bubble.position.y = 1.62 + Math.sin(t * 2.4 + this.index) * 0.04;
 
     // Glifos y pantalla encendida mientras trabaja
-    this.fx.visible = this.state === 'type';
+    this.fx.visible = this.state === 'type' && !/Pensando|Revisando/i.test(this.phase);
     if (this.fx.visible) {
       this.fxSprites.forEach((sp, i) => {
         const phase = (t * 0.75 + i * 0.33) % 1;
@@ -480,7 +528,7 @@ class DotCharacter {
       });
     }
     const screen = this.app.monitors?.[this.desk];
-    if (screen) screen.emissiveIntensity = damp(screen.emissiveIntensity, this.state === 'type' ? 1.15 : 0.32, 4, dt);
+    if (screen) screen.emissiveIntensity = damp(screen.emissiveIntensity, this.state === 'type' ? (/Pensando/i.test(this.phase) ? 0.72 : 1.15) : 0.32, 4, dt);
 
     // Rombo activo
     this.plumbob.visible = Boolean(this.active);
@@ -491,6 +539,9 @@ class DotCharacter {
 
     // Etiqueta por encima de todo
     this.label.position.y = 1.74 + (this.active ? 0.14 : 0);
+    this.statusLabel.position.y = this.label.position.y - 0.27;
+    this.statusLabel.material.opacity = damp(this.statusLabel.material.opacity, this.busy ? 0.96 : 0.72, 5, dt);
+    this.statusLabel.position.x = this.busy && (/Pensando|Revisando/i.test(this.phase)) ? Math.sin(t * 2.2 + this.index) * 0.025 : 0;
     this.antenna.material.emissiveIntensity = 0.35 + Math.sin(t * 3 + this.index) * 0.15 + (this.state === 'type' ? 0.3 : 0);
 
     // Brillito de selección
@@ -525,6 +576,7 @@ class DotCharacter {
     });
     if (this.ring) { this.app.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring.material.dispose(); }
     this.labelMat.map.dispose(); this.labelMat.dispose();
+    this.statusMat.map.dispose(); this.statusMat.dispose();
     this.bubbleMat.map.dispose(); this.bubbleMat.dispose();
   }
 }

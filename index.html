@@ -1026,6 +1026,7 @@
     run.phase = phase;
     run.updatedAt = Date.now();
     renderActivityPanel();
+    if ($('dotWorldModal')?.open) renderDotWorld();
   }
 
   function formatElapsed(startedAt) {
@@ -1063,6 +1064,7 @@
     renderSidebar();
     renderHeader();
     renderActivityPanel();
+    if ($('dotWorldModal')?.open) renderDotWorld();
   }
   let activeArtifactIndex = -1;
   let computerTab = 'preview';
@@ -2487,6 +2489,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     activeRuns.set(th.id, { dotId: dot.id, threadId: th.id, controller, replyId: reply.id, phase: 'Preparando', startedAt: Date.now() });
     renderSidebar();
     renderHeader();
+    if ($('dotWorldModal')?.open) renderDotWorld();
     if (state.activeThreadId === th.id) renderChat();
 
     const onProgress = () => updateMessageInDom(th.id, reply, true);
@@ -2533,6 +2536,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       reply._streaming = false;
       activeRuns.delete(th.id);
       renderActivityPanel();
+      if ($('dotWorldModal')?.open) renderDotWorld();
       if (state.activeThreadId !== th.id) {
         unreadThreads.add(th.id);
         toast(`✓ @${dot.name} terminó su tarea`);
@@ -3244,10 +3248,26 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
 
 
   // ---------- CASA DE DOTS 3D ----------
-  function dotWorldStatus(dot) { return isDotBusy(dot.id) ? 'Trabajando…' : 'Disponible'; }
+  function dotWorldRun(dot) {
+    const run = [...activeRuns.values()].find(item => item.dotId === dot.id);
+    const delegated = activeSubDots.get(dot.id) || 0;
+    const thread = run ? state.threads.find(t => t.id === run.threadId) : null;
+    const busy = Boolean(run || delegated);
+    return {
+      busy,
+      phase: run?.phase || (delegated ? `Delegando ${delegated} tarea${delegated === 1 ? '' : 's'}` : 'Disponible'),
+      title: run ? (thread?.title || 'Conversación') : (delegated ? 'Trabajo delegado' : ''),
+      elapsed: run ? formatElapsed(run.startedAt) : '',
+      delegated: Boolean(delegated && !run)
+    };
+  }
+  function dotWorldStatus(dot) { return dotWorldRun(dot).phase; }
   function dotWorldPayload() {
     return {
-      dots: (state.dots || []).map(d => ({ id: d.id, name: d.name, role: d.role, color: d.color, busy: isDotBusy(d.id) })),
+      dots: (state.dots || []).map(d => ({
+        id: d.id, name: d.name, role: d.role, color: d.color,
+        ...dotWorldRun(d)
+      })),
       activeId: state.activeDotId
     };
   }
@@ -3256,7 +3276,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     if (!list) return;
     const dots = state.dots || [];
     list.innerHTML = dots.length ? dots.map(dot => `<button type="button" class="dot-world-card ${dot.id === state.activeDotId ? 'is-active' : ''}" style="--card-color:${dot.color}" onclick="selectDotFromWorld('${dot.id}')"><img src="${esc(getDotAvatar(dot))}" alt=""><span><strong>${esc(dot.name)}</strong><span>${esc(dot.role || 'Agente')} · ${dotWorldStatus(dot)}</span></span></button>`).join('') : '<div class="dot-world-empty">Todavía no hay Dots para mostrar.</div>';
-    const busy = dots.filter(d => isDotBusy(d.id)).length;
+    const busy = dots.filter(d => dotWorldRun(d).busy).length;
     if ($('dotWorldChipReady')) $('dotWorldChipReady').textContent = `${dots.length - busy} disponible${dots.length - busy === 1 ? '' : 's'}`;
     if ($('dotWorldChipBusy')) $('dotWorldChipBusy').textContent = `${busy} trabajando`;
     if (window.DotWorld) window.DotWorld.sync(dotWorldPayload());
