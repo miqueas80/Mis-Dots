@@ -1466,9 +1466,9 @@
     const parts = String(src || '').split(/```/);
     return parts.map((part, idx) => {
       if (idx % 2 === 1) {
-        const langMatch = part.match(/^([a-zA-Z0-9_-]+)\n/);
+        const langMatch = part.match(/^[ \t]*([a-zA-Z0-9_-]+)[ \t]*\r?\n/);
         const lang = langMatch ? langMatch[1] : 'code';
-        const code = part.replace(/^[a-zA-Z0-9_-]*\n/, '');
+        const code = part.replace(/^[ \t]*(?:[a-zA-Z0-9_-]+)?[ \t]*\r?\n/, '');
         return `<pre class="bg-[#0b0f17] text-slate-200"><div class="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400 font-mono"><span>${esc(lang)}</span><button type="button" onclick="openCodeInComputer(this)" class="text-indigo-400 hover:underline">Abrir en Computadora ↗</button></div><code class="block p-3 overflow-x-auto text-xs font-mono">${esc(code)}</code></pre>`;
       }
       return esc(part)
@@ -1517,7 +1517,7 @@
     const found = [];
     th.messages.forEach((m, mIdx) => {
       if (m.role !== 'assistant' || !m.content) return;
-      const regex = /```(html|svg|xml|js|javascript|css|json|md|markdown)?\n([\s\S]*?)```/gi;
+      const regex = /```[ \t]*(html|svg|xml|js|javascript|css|json|md|markdown)?[ \t]*\r?\n([\s\S]*?)```/gi;
       let match;
       let bIdx = 0;
       while ((match = regex.exec(m.content)) !== null) {
@@ -2457,10 +2457,13 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   }
 
   async function runDemoSimulation(dot, userText, reply, onProgress) {
-    const wantsKanban = /kanban|tablero|app|html/i.test(userText);
+    // El modo desconectado no debe inventar código ni devolver una plantilla fija
+    // para cualquier pedido que contenga palabras genéricas como "app" o "html".
+    // Sólo se conserva el ejemplo visual cuando el usuario pide explícitamente un Kanban.
+    const wantsKanban = /\bkanban\b|\btablero\b/i.test(userText);
     const demoResponse = wantsKanban
       ? `¡Listo! Armé un tablero Kanban interactivo en tu **Computadora** para que puedas agregar y mover tareas:\n\n\`\`\`html\n<!doctype html>\n<html><head><meta charset="utf-8"><title>Tablero Kanban</title>\n<style>body{font-family:system-ui;background:#0f172a;color:#f8fafc;padding:20px;margin:0}.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.col{background:#1e293b;padding:14px;border-radius:12px;min-height:240px}.card{background:#334155;padding:10px;border-radius:8px;margin-bottom:8px;cursor:pointer}input{padding:8px;border-radius:8px;border:0;width:70%}button{padding:8px 14px;border-radius:8px;border:0;background:#6366f1;color:#fff;cursor:pointer}</style></head>\n<body><h2>📋 Tablero de ${esc(dot.name)}</h2><div style="margin-bottom:14px"><input id="t" placeholder="Nueva tarea..."><button onclick="add()">Agregar</button></div><div class="cols"><div class="col" id="c1"><h3>Por hacer</h3><div class="card" onclick="move(this)">Revisar arquitectura</div></div><div class="col" id="c2"><h3>En progreso</h3></div><div class="col" id="c3"><h3>Hecho</h3></div></div><script>function add(){const v=document.getElementById('t').value;if(!v)return;const d=document.createElement('div');d.className='card';d.textContent=v;d.onclick=()=>move(d);document.getElementById('c1').appendChild(d);document.getElementById('t').value='';}function move(el){const p=el.parentElement.id;document.getElementById(p==='c1'?'c2':p==='c2'?'c3':'c1').appendChild(el);}<\/script></body></html>\n\`\`\``
-      : `Estoy en modo **Desconectado**. Cuando cargues tu clave API en **Configurar clave API** (abajo a la izquierda), voy a responder en tiempo real usando enrutamiento inteligente por esfuerzo y failover automático.`;
+      : `Estoy en modo **Desconectado**: no detecté ninguna clave API válida. No voy a fabricar una respuesta ni código de ejemplo para este pedido. Cargá una clave en **Configurar clave API** (abajo a la izquierda) y volvé a enviarlo para activar la respuesta real, la Computadora y la delegación entre Dots.`;
 
     for (const chunk of demoResponse.split(/(?<=\s)/)) {
       reply.content += chunk;
@@ -2782,9 +2785,9 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
   window.selectArtifact = idx => { activeArtifactIndex = Number(idx); renderComputerView(); };
   window.openCodeInComputer = btn => {
     const code = btn.closest('pre').querySelector('code').textContent;
+    syncArtifactsFromThread();
     artifacts.push({ id: uid(), title: `Fragmento ${artifacts.length + 1}`, lang: 'html', code });
     activeArtifactIndex = artifacts.length - 1;
-    syncArtifactsFromThread();
     renderComputerView();
     toggleComputerPanel(true);
   };
