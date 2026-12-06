@@ -1090,6 +1090,29 @@
     try { await db.set('studio_state', state); } catch {}
   }
 
+  async function getDirectoryPermission(mode = 'read', request = false) {
+    if (!localDirHandle) return 'denied';
+    try {
+      const options = { mode };
+      let permission = await localDirHandle.queryPermission(options);
+      if (permission === 'prompt' && request && typeof localDirHandle.requestPermission === 'function') {
+        permission = await localDirHandle.requestPermission(options);
+      }
+      return permission;
+    } catch {
+      return 'denied';
+    }
+  }
+
+  async function getFileHandleByPath(path, options = {}) {
+    const clean = String(path || '').trim().replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
+    const parts = clean.split('/').filter(Boolean);
+    if (!parts.length || parts.some(part => part === '.' || part === '..')) throw new Error('Ruta de archivo inválida.');
+    let dir = localDirHandle;
+    for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+    return dir.getFileHandle(parts.at(-1), options);
+  }
+
   function applyTheme() {
     const t = state.cfg.theme;
     const isDark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -1822,11 +1845,15 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     if (/\[\[FS_LIST\]\]/.test(text)) {
       reply.tools.push('Listando carpeta PC');
       if (localDirHandle) {
-        const names = [];
-        for await (const entry of localDirHandle.values()) names.push(`${entry.kind === 'directory' ? '📁' : '📄'} ${entry.name}`);
-        observations.push(`Archivos en ${localDirHandle.name}:\n${names.join('\n') || '(vacía)'}`);
+        if (await getDirectoryPermission('read') !== 'granted') {
+          observations.push(`La carpeta "${localDirHandle.name}" está conectada, pero el permiso de lectura venció. Volvé a abrir Carpeta PC y concedé acceso.`);
+        } else {
+          const names = [];
+          for await (const entry of localDirHandle.values()) names.push(`${entry.kind === 'directory' ? '📁' : '📄'} ${entry.name}`);
+          observations.push(`Archivos en ${localDirHandle.name}:\n${names.join('\n') || '(vacía)'}`);
+        }
       } else if (virtualFolderFiles.size) {
-        observations.push(`Archivos cargados:\n${[...virtualFolderFiles.keys()].join('\n')}`);
+        observations.push(`Archivos cargados como copia de solo lectura:\n${[...virtualFolderFiles.keys()].join('\n')}`);
       } else {
         observations.push('No hay carpeta conectada.');
       }
@@ -1837,7 +1864,8 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       reply.tools.push(`Leyendo ${fname}`);
       if (localDirHandle) {
         try {
-          const fh = await localDirHandle.getFileHandle(fname);
+          if (await getDirectoryPermission('read') !== 'granted') throw new Error('Permiso de lectura no concedido. Volvé a conectar la carpeta.');
+          const fh = await getFileHandleByPath(fname);
           const f = await fh.getFile();
           observations.push(`Contenido de ${fname}:\n${(await f.text()).slice(0, 6000)}`);
         } catch (e) { observations.push(`Error leyendo ${fname}: ${e.message}`); }
@@ -1852,7 +1880,8 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
       reply.tools.push(`Guardando ${fname}`);
       if (localDirHandle) {
         try {
-          const fh = await localDirHandle.getFileHandle(fname, { create: true });
+          if (await getDirectoryPermission('readwrite') !== 'granted') throw new Error('Permiso de escritura no concedido. Volvé a abrir Carpeta PC y elegí acceso de lectura y escritura.');
+          const fh = await getFileHandleByPath(fname, { create: true });
           const w = await fh.createWritable();
           await w.write(content);
           await w.close();
@@ -1860,7 +1889,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         } catch (e) { observations.push(`Error escribiendo ${fname}: ${e.message}`); }
       } else {
         virtualFolderFiles.set(fname, content);
-        observations.push(`Archivo ${fname} guardado en carpeta en memoria.`);
+        observations.push(`Archivo ${fname} guardado sólo en memoria. El navegador móvil no otorgó acceso de escritura a la carpeta seleccionada; conectala desde un navegador compatible con acceso de archivos para escribir en disco.`);
       }
     }
 
@@ -2849,11 +2878,21 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
     if ('showDirectoryPicker' in window) {
       try {
         localDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        const permission = await getDirectoryPermission('readwrite', true);
+        if (permission !== 'granted') {
+          localDirHandle = null;
+          renderHeader();
+          toast('La carpeta no concedió permiso de lectura y escritura');
+          return;
+        }
+        try { await db.set('local_dir_handle', localDirHandle); } catch {}
         renderHeader();
-        toast(`Carpeta "${localDirHandle.name}" conectada`);
+        toast(`Carpeta "${localDirHandle.name}" conectada con escritura`);
         return;
       } catch (e) {
         if (e.name === 'AbortError') return;
+        toast(`No se pudo conectar la carpeta: ${e.message || 'permiso rechazado'}`);
+        return;
       }
     }
     const inp = document.createElement('input');
@@ -2865,7 +2904,7 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         if (f.size < 512 * 1024) virtualFolderFiles.set(f.webkitRelativePath || f.name, await f.text());
       }
       renderHeader();
-      toast(`${virtualFolderFiles.size} archivos cargados en memoria`);
+      toast(`${virtualFolderFiles.size} archivos cargados como copia de solo lectura`);
     };
     inp.click();
   };
@@ -3409,6 +3448,19 @@ ${window.MisDotsVault ? `\n${window.MisDotsVault.getPromptBlock()}` : ''}`;
         migrateStateModels();
       }
     } catch {}
+
+    try {
+      const savedDir = await db.get('local_dir_handle');
+      if (savedDir) {
+        localDirHandle = savedDir;
+        if (await getDirectoryPermission('read') === 'denied') {
+          localDirHandle = null;
+          await db.set('local_dir_handle', null);
+        }
+      }
+    } catch {
+      localDirHandle = null;
+    }
 
     applyTheme();
     renderSidebar();
